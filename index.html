@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="UorS" />
+  <meta name="theme-color" content="#0b1222" />
+  <meta name="description" content="UorS: lični planer javnog prevoza Frankfurt / Bad Homburg (U-Bahn or S-Bahn)." />
+  <meta name="robots" content="noindex" />
+  <title>UorS · U-Bahn or S-Bahn</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <style>
+    :root {
+      --bg: #0b1222;
+      --bg-2: #0f172a;
+      --surface: #16213a;
+      --surface-2: #1e2a47;
+      --line: #2a3756;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --u-blue: #0066b3;
+      --s-green: #009640;
+      --tram-red: #e30613;
+      --bus-purple: #951b81;
+      --accent: #38bdf8;
+      --warn: #f59e0b;
+      --ok: #22c55e;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html { background: var(--bg); }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(1200px 400px at 10% -10%, rgba(0,102,179,0.25), transparent 60%),
+        radial-gradient(900px 360px at 110% 0%, rgba(0,150,64,0.18), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      max-width: 520px;
+      margin: 0 auto;
+      min-height: 100vh;
+      padding-bottom: calc(28px + var(--safe-bottom));
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: calc(12px + var(--safe-top)) 16px 12px;
+      background: rgba(11, 18, 34, 0.82);
+      -webkit-backdrop-filter: saturate(160%) blur(14px);
+      backdrop-filter: saturate(160%) blur(14px);
+      border-bottom: 1px solid rgba(42, 55, 86, 0.7);
+    }
+    .brand { display: flex; align-items: center; gap: 6px; font-weight: 800; }
+    .brand .tile {
+      width: 28px; height: 28px; display: grid; place-items: center;
+      color: #fff; font-size: 18px; font-weight: 800; line-height: 1;
+    }
+    .brand .tile.u { background: var(--u-blue); border-radius: 6px; }
+    .brand .tile.s { background: var(--s-green); border-radius: 50%; }
+    .brand .or { color: var(--muted); font-weight: 600; font-size: 14px; margin: 0 1px; }
+    .brand .sub { margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .3px; }
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--line);
+      color: var(--muted); font-size: 12px; font-weight: 600;
+    }
+    .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+    .chip.live .dot { background: var(--ok); }
+    .icon-btn {
+      width: 36px; height: 36px; display: grid; place-items: center;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 11px;
+      color: var(--text);
+    }
+    .icon-btn svg { width: 18px; height: 18px; }
+
+    main { padding: 12px 16px 0; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Setup banner */
+    .setup {
+      display: none; gap: 10px; align-items: center;
+      padding: 12px 14px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(0,102,179,.35), rgba(0,150,64,.25));
+      border: 1px solid rgba(56,189,248,.45);
+      font-size: 13px; line-height: 1.4;
+    }
+    .setup.show { display: flex; }
+    .setup button {
+      margin-left: auto; white-space: nowrap;
+      background: #fff; color: #0b1222; border: 0; border-radius: 10px;
+      padding: 8px 12px; font-weight: 700; font-size: 12.5px;
+    }
+
+    /* Shortcuts (segmented) */
+    .segmented {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+    }
+    .segmented button {
+      border: 0; background: transparent; color: var(--muted);
+      padding: 9px 4px; border-radius: 10px; font-size: 12px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; line-height: 1.15;
+    }
+    .segmented button .ico { font-size: 17px; }
+    .segmented button.active { background: var(--surface-2); color: #fff; box-shadow: inset 0 0 0 1px rgba(56,189,248,.5); }
+
+    /* Controls */
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .toggle {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+      padding: 10px 12px; color: var(--text); font-size: 12.5px; font-weight: 600; text-align: left;
+    }
+    .switch { width: 34px; height: 20px; border-radius: 999px; background: #334155; position: relative; flex: none; transition: background .15s; }
+    .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+    .toggle.on .switch { background: var(--accent); }
+    .toggle.on .switch::after { transform: translateX(14px); }
+    .time-row {
+      grid-column: 1 / -1;
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 8px 12px;
+      font-size: 12.5px; color: var(--muted);
+    }
+    .time-row .grow { flex: 1; }
+    .time-row input[type="time"], .time-row select {
+      background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
+      padding: 6px 8px; border-radius: 9px; font-size: 14px; font-weight: 700;
+    }
+    .time-row select { font-size: 12.5px; font-weight: 600; flex: 1; min-width: 0; }
+    .time-row input[type="time"] { min-width: 0; }
+    .small-btn {
+      background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+      padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 700;
+    }
+
+    /* Estimate notice */
+    .notice {
+      display: flex; gap: 8px; align-items: flex-start;
+      font-size: 11.5px; line-height: 1.45; color: #fde68a;
+      background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.35);
+      border-radius: 12px; padding: 8px 10px;
+    }
+
+    /* Map */
+    .map {
+      position: relative; height: 200px; border-radius: 16px; overflow: hidden;
+      background: linear-gradient(180deg, #0a1020, #0c1428);
+      border: 1px solid var(--line);
+    }
+    .map-badge {
+      position: absolute; left: 8px; top: 8px;
+      background: rgba(11,18,34,.85); border: 1px solid var(--line); color: var(--muted);
+      padding: 4px 8px; border-radius: 8px; font-size: 10.5px; font-weight: 600;
+    }
+    .map svg { width: 100%; height: 100%; display: block; }
+    .map text { font-family: inherit; }
+    .pulse { animation: pulse 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes pulse { 0% { opacity: .8; transform: scale(.6); } 80%,100% { opacity: 0; transform: scale(2.4); } }
+
+    /* Cards */
+    .section-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); font-weight: 700; margin-top: 2px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px;
+    }
+    .card.best { border-color: rgba(56,189,248,.7); box-shadow: 0 0 0 1px rgba(56,189,248,.18), 0 10px 30px -12px rgba(56,189,248,.35); }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .card-title { font-weight: 700; font-size: 14.5px; }
+    .card-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .badge-best { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: #0b1222; background: var(--accent); border-radius: 6px; padding: 2px 6px; margin-bottom: 5px; }
+    .dur { text-align: right; flex: none; }
+    .dur b { display: block; font-size: 22px; font-weight: 800; color: var(--accent); line-height: 1; }
+    .dur span { font-size: 11px; color: var(--muted); }
+    .legs { position: relative; display: flex; flex-direction: column; gap: 9px; font-size: 13px; }
+    .leg { display: grid; grid-template-columns: 48px 1fr; gap: 10px; align-items: center; line-height: 1.35; }
+    .leg .t { color: var(--muted); font-size: 11.5px; }
+    .pill { padding: 3px 0; border-radius: 7px; font-weight: 800; font-size: 11.5px; color: #fff; text-align: center; }
+    .pill-u { background: var(--u-blue); }
+    .pill-s { background: var(--s-green); }
+    .pill-tram { background: var(--tram-red); }
+    .pill-bus { background: var(--bus-purple); }
+    .pill-car { background: #475569; }
+    .pill-walk { background: #334155; }
+    .hint { margin-top: 10px; padding: 8px 10px; background: rgba(56,189,248,.08); border-left: 3px solid var(--accent); border-radius: 8px; font-size: 12px; color: #bae6fd; line-height: 1.4; }
+    .card-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .link-btn {
+      flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 10px; border-radius: 10px; text-decoration: none;
+      background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+      font-size: 12.5px; font-weight: 700;
+    }
+    .link-btn.primary { background: var(--u-blue); border-color: #1d7fd0; }
+    .empty { font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+    footer { padding: 18px 16px 0; font-size: 11px; color: #64748b; text-align: center; line-height: 1.6; }
+
+    /* Sheet (settings) */
+    .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 50; display: none; }
+    .sheet-bg.open { display: block; }
+    .sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 51;
+      max-width: 520px; margin: 0 auto; max-height: 88vh; overflow-y: auto;
+      background: var(--bg-2); border: 1px solid var(--line); border-bottom: 0;
+      border-radius: 20px 20px 0 0;
+      padding: 8px 16px calc(18px + var(--safe-bottom));
+      transform: translateY(100%); transition: transform .22s ease, visibility .22s; visibility: hidden;
+    }
+    .sheet.open { transform: translateY(0); visibility: visible; }
+    .grabber { width: 40px; height: 5px; border-radius: 3px; background: #334155; margin: 4px auto 10px; }
+    .sheet h3 { font-size: 17px; margin-bottom: 4px; }
+    .sheet .lead { font-size: 12px; color: var(--muted); margin-bottom: 12px; line-height: 1.45; }
+    .group { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; display: grid; gap: 10px; }
+    .group-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+    .field input {
+      width: 100%; padding: 10px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; /* 16px = no iOS zoom */
+    }
+    .sheet-actions { display: grid; gap: 8px; }
+    .btn { padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 700; font-size: 14px; }
+    .btn.primary { background: var(--u-blue); border-color: #1d7fd0; }
+    .btn.danger { background: transparent; color: #fca5a5; border-color: rgba(252,165,165,.35); font-size: 12.5px; }
+
+    .toast {
+      position: fixed; left: 50%; bottom: calc(20px + var(--safe-bottom)); transform: translate(-50%, 20px);
+      background: #f1f5f9; color: #0b1222; font-size: 13px; font-weight: 600;
+      padding: 10px 14px; border-radius: 12px; opacity: 0; pointer-events: none; transition: all .2s; z-index: 60;
+      max-width: calc(100% - 32px); text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand" aria-label="UorS">
+      <span class="tile u">U</span><span class="or">or</span><span class="tile s">S</span>
+      <span class="sub">FFM · HG</span>
+    </div>
+    <div class="header-actions">
+      <button id="liveChip" class="chip" onclick="liveInfo()"><span class="dot"></span><span id="liveText">Procena</span></button>
+      <button class="icon-btn" onclick="openSettings()" aria-label="Podešavanja">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="setup" id="setupBanner">
+      <span>👋 Unesi svoje adrese. Čuvaju se samo na ovom telefonu, ne na sajtu.</span>
+      <button onclick="openSettings()">Podesi</button>
+    </div>
+
+    <nav class="segmented" id="shortcuts">
+      <button data-sc="toWork" class="active" onclick="selectShortcut('toWork')"><span class="ico">🏢</span>Na posao</button>
+      <button data-sc="prOnly" onclick="selectShortcut('prOnly')"><span class="ico">🚗</span>Sa P+R</button>
+      <button data-sc="toHome" onclick="selectShortcut('toHome')"><span class="ico">🏠</span>Kući</button>
+      <button data-sc="fromHere" onclick="selectShortcut('fromHere')"><span class="ico">📍</span>Odavde</button>
+    </nav>
+
+    <div class="controls">
+      <button id="tunnelBtn" class="toggle" onclick="toggleTunnel()">🚇 Već na peronu<span class="switch"></span></button>
+      <button id="weatherBtn" class="toggle on" onclick="toggleWeather()"><span id="weatherLabel">❄️ Zima: tramvaj</span><span class="switch"></span></button>
+      <div class="time-row">
+        <span>Polazak</span>
+        <input type="time" id="customTime" onchange="renderRoutes()" aria-label="Vreme polaska" />
+        <select id="dayType" onchange="renderRoutes()" aria-label="Dan">
+          <option value="auto">Danas</option>
+          <option value="weekday">Radni dan</option>
+          <option value="weekend">Vikend</option>
+        </select>
+                <button class="small-btn" onclick="resetToNow()">Sada</button>
+      </div>
+    </div>
+
+    <div class="notice">⚠️ <span>Vremena su <b>procena po taktu</b> (npr. U2 na 15 min u špicu), ne pravi red vožnje. Za tačan polazak dodirni <b>„Proveri uživo“</b> na kartici. Pravi RMV podaci stižu kada se poveže API ključ.</span></div>
+
+    <div class="map">
+      <span class="map-badge">Šema (nije u razmeri)</span>
+      <svg id="routeMap" viewBox="0 0 400 200" aria-hidden="true">
+        <path d="M 0 172 Q 130 160, 220 174 T 400 164" fill="none" stroke="#1d4ed8" stroke-width="12" opacity="0.28" stroke-linecap="round"/>
+        <path d="M 60 18 L 112 102 L 160 150" fill="none" stroke="#009640" stroke-width="3" opacity=".55"/>
+        <text x="50" y="14" fill="#4ade80" font-size="9" opacity=".8">S5 Bad Homburg</text>
+        <path d="M 150 24 L 182 62" fill="none" stroke="#951b81" stroke-width="2.5" stroke-dasharray="4 3"/>
+        <path d="M 182 62 L 192 112 L 204 150" fill="none" stroke="#0066b3" stroke-width="4" stroke-linecap="round"/>
+        <path d="M 204 150 L 160 150 L 150 166" fill="none" stroke="#e30613" stroke-width="2.5"/>
+
+        <circle cx="150" cy="24" r="4" fill="#f1f5f9"/>
+        <text id="lblHome" x="158" y="27" fill="#cbd5e1" font-size="10">Kuća</text>
+
+        <circle cx="182" cy="62" r="5" fill="#0066b3" stroke="#fff" stroke-width="1.5"/>
+        <text x="191" y="65" fill="#93c5fd" font-size="10" font-weight="700">P+R Nieder-Eschbach · U2</text>
+
+        <circle cx="204" cy="150" r="5" fill="#0066b3" stroke="#fff" stroke-width="1.5"/>
+        <text x="212" y="148" fill="#cbd5e1" font-size="9.5">Willy-Brandt-Platz</text>
+
+        <circle cx="160" cy="150" r="5" fill="#009640" stroke="#fff" stroke-width="1.5"/>
+        <text x="96" y="146" fill="#cbd5e1" font-size="9.5">Hauptbahnhof</text>
+
+        <circle cx="150" cy="166" r="5" fill="#e30613" stroke="#fff" stroke-width="1.5"/>
+        <text id="lblWork" x="160" y="186" fill="#fca5a5" font-size="10" font-weight="700">Posao</text>
+
+        <circle id="gpsPulse" class="pulse" cx="150" cy="24" r="7" fill="#38bdf8"/>
+        <circle id="gpsDot" cx="150" cy="24" r="4.5" fill="#38bdf8" stroke="#fff" stroke-width="1.5"/>
+      </svg>
+    </div>
+
+    <section id="results" style="display:flex;flex-direction:column;gap:10px;"></section>
+  </main>
+
+  <footer>
+    UorS · lični planer · podaci ostaju na tvom uređaju<br/>
+    <span id="offlineState">Offline režim se priprema…</span>
+  </footer>
+
+  <!-- Settings sheet -->
+  <div class="sheet-bg" id="sheetBg" onclick="closeSettings()"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-label="Podešavanja">
+    <div class="grabber"></div>
+    <h3>Podešavanja</h3>
+    <p class="lead">Sve se čuva samo u ovom pregledaču (localStorage). Sajt je javan, ali tvoje adrese i ključ nisu u kodu. Napomena za iPhone: aplikacija sa početnog ekrana ima svoju memoriju, pa podešavanja unesi u njoj.</p>
+
+    <div class="group">
+      <div class="group-title">Mesta</div>
+      <div class="grid2">
+        <div class="field"><label>Naziv početka</label><input id="homeName" placeholder="Kuća" /></div>
+        <div class="field"><label>Stanica busa kod kuće</label><input id="homeStop" placeholder="npr. ime stanice" /></div>
+      </div>
+      <div class="field"><label>Kućna adresa (za „Proveri uživo“)</label><input id="homeAddr" placeholder="Ulica i broj, mesto" autocomplete="street-address" /></div>
+      <div class="grid2">
+        <div class="field"><label>Naziv cilja</label><input id="workName" placeholder="Posao" /></div>
+        <div class="field"><label>Stanica tramvaja kod posla</label><input id="workStop" placeholder="npr. Baseler Platz" /></div>
+      </div>
+      <div class="field"><label>Adresa posla</label><input id="workAddr" placeholder="Ulica i broj, Frankfurt" /></div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">Vremena (min)</div>
+      <div class="grid2">
+        <div class="field"><label>Auto do P+R</label><input id="carToPR" type="number" inputmode="numeric" /></div>
+        <div class="field"><label>Hod W.-Brandt-Pl. → posao</label><input id="walkWbpWork" type="number" inputmode="numeric" /></div>
+        <div class="field"><label>Vožnja U2 N.-Eschbach → WBP</label><input id="u2Ride" type="number" inputmode="numeric" /></div>
+        <div class="field"><label>Vožnja busom do N.-Eschbach</label><input id="busRide" type="number" inputmode="numeric" /></div>
+        <div class="field"><label>Linija busa (oznaka)</label><input id="busLine" placeholder="Bus" /></div>
+        <div class="field"><label>Linija tramvaja (oznaka)</label><input id="tramLine" placeholder="Tram" /></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">RMV uživo (kasnije)</div>
+      <div class="field"><label>RMV HAFAS API ključ (accessId)</label><input id="rmvKey" placeholder="Nalepi kada stigne mejl" autocomplete="off" /></div>
+      <div class="field"><label>Proxy / webhook URL (opciono)</label><input id="proxyUrl" placeholder="https://…" autocomplete="off" /></div>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn primary" onclick="saveSettings()">Sačuvaj</button>
+      <button class="btn" onclick="closeSettings()">Zatvori</button>
+      <button class="btn danger" onclick="wipeSettings()">Obriši sve moje podatke sa ovog uređaja</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const DEFAULTS = {
+      homeName: 'Kuća', homeStop: '', homeAddr: '',
+      workName: 'Posao', workStop: '', workAddr: '',
+      carToPR: 11, walkWbpWork: 9, u2Ride: 22, busRide: 10,
+      busLine: 'Bus', tramLine: 'Tram',
+      rmvKey: '', proxyUrl: ''
+    };
+    const NUMERIC = ['carToPR', 'walkWbpWork', 'u2Ride', 'busRide'];
+    const KEY = 'uors_settings_v2';
+
+    function loadSettings() {
+      let s = {};
+      try { s = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+      // migrate old keys from v1
+      const old = { rmvKey: 'uors_rmv_key', proxyUrl: 'uors_proxy_url', carToPR: 'uors_car_pr', walkWbpWork: 'uors_walk_wbp' };
+      for (const [k, ok] of Object.entries(old)) {
+        if (s[k] === undefined && localStorage.getItem(ok) !== null) s[k] = localStorage.getItem(ok);
+      }
+      const out = { ...DEFAULTS, ...s };
+      NUMERIC.forEach(k => out[k] = parseInt(out[k], 10) || DEFAULTS[k]);
+      return out;
+    }
+
+    let cfg = loadSettings();
+    let state = { shortcut: 'toWork', onPlatform: false, winterMode: true };
+
+    const PINS = { toWork: { x: 150, y: 24 }, prOnly: { x: 182, y: 62 }, toHome: { x: 150, y: 166 }, fromHere: { x: 204, y: 150 } };
+
+    // ---------- helpers ----------
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+    function fmtTime(totalMin) {
+      const m = ((totalMin % 1440) + 1440) % 1440;
+      return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    }
+    function getSelectedMinutes() {
+      const val = $('customTime').value;
+      if (!val) { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+      const [h, m] = val.split(':').map(Number);
+      return h * 60 + m;
+    }
+    function isWeekendSelected() {
+      const v = $('dayType').value;
+      if (v === 'weekday') return false;
+      if (v === 'weekend') return true;
+      const d = new Date().getDay();
+      return d === 0 || d === 6;
+    }
+    // Procena takta: 15 min u špicu radnim danima 6-20h, inače 30 min. NIJE pravi red vožnje.
+    function nextDeparture(afterMin, offsetMin, isWeekend) {
+      const hour = Math.floor((afterMin % 1440) / 60);
+      const interval = (!isWeekend && hour >= 6 && hour <= 20) ? 15 : 30;
+      let c = Math.floor(afterMin / interval) * interval + (offsetMin % interval);
+      if (c < afterMin) c += interval;
+      return c;
+    }
+    const nextFrequent = (afterMin, interval) => Math.ceil(afterMin / interval) * interval;
+
+    function mapsLink(origin, dest) {
+      const p = new URLSearchParams({ api: '1', travelmode: 'transit' });
+      if (origin) p.set('origin', origin);
+      if (dest) p.set('destination', dest);
+      return 'https://www.google.com/maps/dir/?' + p.toString();
+    }
+    const homeQuery = () => cfg.homeAddr || '';
+    const workQuery = () => cfg.workAddr || '';
+    const PR_QUERY = 'U-Bahn Nieder-Eschbach, Frankfurt am Main';
+
+    function checkBtn(origin, dest, label = 'Proveri uživo') {
+      if (!dest) return `<button class="link-btn" onclick="openSettings()">Dodaj adresu za proveru</button>`;
+      return `<a class="link-btn primary" href="${esc(mapsLink(origin, dest))}" target="_blank" rel="noopener">🕒 ${esc(label)}</a>`;
+    }
+    const leg = (pill, cls, text) => `<div class="leg"><span class="pill ${cls}">${esc(pill)}</span><span>${text}</span></div>`;
+
+    // ---------- UI ----------
+    function resetToNow() {
+      const now = new Date();
+      $('customTime').value = fmtTime(now.getHours() * 60 + now.getMinutes());
+      $('dayType').value = 'auto';
+      renderRoutes();
+    }
+    function toggleTunnel() {
+      state.onPlatform = !state.onPlatform;
+      $('tunnelBtn').classList.toggle('on', state.onPlatform);
+      renderRoutes();
+    }
+    function toggleWeather() {
+      state.winterMode = !state.winterMode;
+      $('weatherBtn').classList.toggle('on', state.winterMode);
+      $('weatherLabel').textContent = state.winterMode ? '❄️ Zima: tramvaj' : '☀️ Leto: peške';
+      renderRoutes();
+    }
+    function selectShortcut(sc) {
+      state.shortcut = sc;
+      document.querySelectorAll('#shortcuts button').forEach(b => b.classList.toggle('active', b.dataset.sc === sc));
+      const p = PINS[sc];
+      ['gpsDot', 'gpsPulse'].forEach(id => { $(id).setAttribute('cx', p.x); $(id).setAttribute('cy', p.y); });
+      renderRoutes();
+    }
+    function liveInfo() {
+      toast(cfg.rmvKey ? 'Ključ je sačuvan. Live povezivanje sa RMV još nije uključeno.' : 'Live RMV čeka API ključ. Do tada: procena + „Proveri uživo“.');
+    }
+    function refreshChrome() {
+      $('lblHome').textContent = cfg.homeName || 'Kuća';
+      $('lblWork').textContent = cfg.workName || 'Posao';
+      $('setupBanner').classList.toggle('show', !cfg.homeAddr || !cfg.workAddr);
+      $('liveText').textContent = cfg.rmvKey ? 'Ključ ✓' : 'Procena';
+      $('liveChip').classList.toggle('live', !!cfg.rmvKey);
+    }
+
+    function lastMile(fromWbpMin) {
+      // WBP -> posao
+      const work = esc(cfg.workName || 'Posao');
+      if (state.winterMode) {
+        const dep = nextFrequent(fromWbpMin + 2, 7);
+        const arr = dep + 4;
+        const stop = cfg.workStop ? esc(cfg.workStop) : 'stanica kod posla';
+        return { end: arr, html: leg(cfg.tramLine || 'Tram', 'pill-tram', `<b>${fmtTime(dep)}</b> Willy-Brandt-Platz → ${stop} · ${work} u <b>${fmtTime(arr)}</b>`) };
+      }
+      const arr = fromWbpMin + cfg.walkWbpWork;
+      return { end: arr, html: leg('Peške', 'pill-walk', `<b>${cfg.walkWbpWork} min</b> brzog hoda · ${work} u <b>${fmtTime(arr)}</b>`) };
+    }
+
+    function card({ best, title, sub, total, arrive, legs, hint, actions }) {
+      return `
+        <article class="card${best ? ' best' : ''}">
+          <div class="card-head">
+            <div>${best ? '<span class="badge-best">Preporuka</span>' : ''}
+              <div class="card-title">${title}</div>
+              ${sub ? `<div class="card-sub">${sub}</div>` : ''}
+            </div>
+            <div class="dur"><b>${total}′</b><span>stiže ${fmtTime(arrive)}</span></div>
+          </div>
+          <div class="legs">${legs}</div>
+          ${hint ? `<div class="hint">${hint}</div>` : ''}
+          <div class="card-actions">${actions}</div>
+        </article>`;
+    }
+
+    function renderRoutes() {
+      const now = getSelectedMinutes();
+      const weekend = isWeekendSelected();
+      const home = esc(cfg.homeName || 'Kuća');
+      const work = esc(cfg.workName || 'Posao');
+      let html = '';
+
+      if (state.shortcut === 'toWork' || state.shortcut === 'prOnly') {
+        // P+R Nieder-Eschbach + U2
+        const toPlatform = state.onPlatform || state.shortcut === 'prOnly' ? 0 : cfg.carToPR + 1;
+        const u2Dep = nextDeparture(now + toPlatform, 6, weekend);
+        const u2Arr = u2Dep + cfg.u2Ride;
+        const lm = lastMile(u2Arr);
+        let legs = '';
+        if (state.shortcut === 'prOnly' || state.onPlatform) legs += leg('U', 'pill-u', `Na peronu Nieder-Eschbach`);
+        else legs += leg('Auto', 'pill-car', `<b>${fmtTime(now)}</b> ${home} → P+R Nieder-Eschbach (${cfg.carToPR}′ + 1′ do perona)`);
+        legs += leg('U2', 'pill-u', `<b>${fmtTime(u2Dep)}</b> Nieder-Eschbach → <b>${fmtTime(u2Arr)}</b> Willy-Brandt-Platz`);
+        legs += lm.html;
+
+        html += `<div class="section-title">${state.shortcut === 'prOnly' ? 'Od P+R Nieder-Eschbach' : 'Na posao'} · ${weekend ? 'vikend' : 'radni dan'}</div>`;
+        html += card({
+          best: true,
+          title: state.shortcut === 'prOnly' ? 'U2 od Nieder-Eschbacha' : '🚗 P+R Nieder-Eschbach + U2',
+          sub: 'Procena po taktu',
+          total: lm.end - now, arrive: lm.end, legs,
+          actions: checkBtn(state.shortcut === 'prOnly' ? PR_QUERY : homeQuery(), workQuery())
+        });
+
+        if (state.shortcut === 'toWork') {
+          const walk = state.onPlatform ? 0 : 2;
+          const busDep = nextDeparture(now + walk, 12, weekend);
+          const busArr = busDep + cfg.busRide;
+          const u2Dep2 = nextDeparture(busArr + 2, 6, weekend);
+          const u2Arr2 = u2Dep2 + cfg.u2Ride;
+          const lm2 = lastMile(u2Arr2);
+          const stop = cfg.homeStop ? esc(cfg.homeStop) : 'stanica kod kuće';
+          const legs2 =
+            leg(cfg.busLine || 'Bus', 'pill-bus', `<b>${fmtTime(busDep)}</b> ${stop} → <b>${fmtTime(busArr)}</b> Nieder-Eschbach`) +
+            leg('U2', 'pill-u', `<b>${fmtTime(u2Dep2)}</b> Nieder-Eschbach → <b>${fmtTime(u2Arr2)}</b> Willy-Brandt-Platz`) +
+            lm2.html;
+          html += card({
+            best: false, title: '🚌 Bez auta: bus + U2', sub: 'Procena po taktu',
+            total: lm2.end - now, arrive: lm2.end, legs: legs2,
+            actions: checkBtn(homeQuery(), workQuery())
+          });
+        }
+      } else if (state.shortcut === 'toHome') {
+        let atWbp = now, legs = '';
+        if (state.onPlatform) {
+          legs += leg('U', 'pill-u', 'Na peronu Willy-Brandt-Platz');
+        } else if (state.winterMode) {
+          const dep = nextFrequent(now + 2, 7);
+          atWbp = dep + 4;
+          const stop = cfg.workStop ? esc(cfg.workStop) : 'stanica kod posla';
+          legs += leg(cfg.tramLine || 'Tram', 'pill-tram', `<b>${fmtTime(dep)}</b> ${stop} → <b>${fmtTime(atWbp)}</b> Willy-Brandt-Platz`);
+        } else {
+          atWbp = now + cfg.walkWbpWork;
+          legs += leg('Peške', 'pill-walk', `<b>${cfg.walkWbpWork} min</b> do Willy-Brandt-Platza (<b>${fmtTime(atWbp)}</b>)`);
+        }
+        const u2 = nextDeparture(atWbp + 1, 8, weekend);
+        const arrNE = u2 + cfg.u2Ride;
+        const arrHome = arrNE + 1 + cfg.carToPR;
+        legs += leg('U2', 'pill-u', `<b>${fmtTime(u2)}</b> Willy-Brandt-Platz → <b>${fmtTime(arrNE)}</b> Nieder-Eschbach`);
+        legs += leg('Auto', 'pill-car', `1′ do auta + ${cfg.carToPR}′ vožnje · ${home} u <b>${fmtTime(arrHome)}</b>`);
+        html += `<div class="section-title">Povratak · ${weekend ? 'vikend' : 'radni dan'}</div>`;
+        html += card({
+          best: true, title: '🚇 U2 → P+R Nieder-Eschbach → auto', sub: 'Procena po taktu',
+          total: arrHome - now, arrive: arrHome, legs,
+          hint: state.winterMode ? '💡 Po hladnoći: kratko peške do Hauptbahnhofa, pa U4/U5 jednu stanicu do Willy-Brandt-Platza, sve ispod zemlje.' : '',
+          actions: checkBtn(workQuery(), PR_QUERY, 'Proveri do P+R') + checkBtn(workQuery(), homeQuery(), 'Do kuće')
+        });
+      } else {
+        html += `<div class="section-title">Sa trenutne lokacije</div>
+          <article class="card">
+            <div class="card-title">📍 Pravi polasci odavde</div>
+            <p class="empty" style="margin-top:6px">Otvara Google Maps (javni prevoz) od mesta gde si sada, sa pravim redom vožnje i kašnjenjima koje Maps zna.</p>
+            <div class="card-actions">
+              ${checkBtn('', homeQuery(), 'Do: ' + (cfg.homeName || 'Kuća'))}
+              ${checkBtn('', workQuery(), 'Do: ' + (cfg.workName || 'Posao'))}
+            </div>
+            <div class="card-actions">${checkBtn('', PR_QUERY, 'Do P+R Nieder-Eschbach')}</div>
+          </article>`;
+      }
+      $('results').innerHTML = html;
+    }
+
+    // ---------- settings ----------
+    const FIELDS = Object.keys(DEFAULTS);
+    function openSettings() {
+      FIELDS.forEach(k => { const el = $(k); if (el) el.value = cfg[k] ?? ''; });
+      $('sheetBg').classList.add('open'); $('sheet').classList.add('open');
+    }
+    function closeSettings() { $('sheetBg').classList.remove('open'); $('sheet').classList.remove('open'); }
+    function saveSettings() {
+      const s = {};
+      FIELDS.forEach(k => { const el = $(k); if (el) s[k] = el.value.trim(); });
+      NUMERIC.forEach(k => s[k] = parseInt(s[k], 10) || DEFAULTS[k]);
+      localStorage.setItem(KEY, JSON.stringify(s));
+      ['uors_rmv_key', 'uors_proxy_url', 'uors_car_pr', 'uors_walk_wbp'].forEach(k => localStorage.removeItem(k));
+      cfg = loadSettings();
+      closeSettings(); refreshChrome(); renderRoutes();
+      toast('Sačuvano na ovom uređaju');
+    }
+    function wipeSettings() {
+      if (!confirm('Obrisati adrese, ključ i vremena sa ovog uređaja?')) return;
+      [KEY, 'uors_rmv_key', 'uors_proxy_url', 'uors_car_pr', 'uors_walk_wbp'].forEach(k => localStorage.removeItem(k));
+      cfg = loadSettings();
+      closeSettings(); refreshChrome(); renderRoutes();
+      toast('Obrisano');
+    }
+
+    // ---------- offline (service worker) ----------
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready)
+          .then(() => { $('offlineState').textContent = 'Radi i bez interneta ✓'; })
+          .catch(() => { $('offlineState').textContent = 'Offline režim nije dostupan u ovom pregledaču'; });
+      });
+    } else {
+      $('offlineState').textContent = 'Offline režim nije dostupan u ovom pregledaču';
+    }
+
+    refreshChrome();
+    resetToNow();
+    // osveži "Sada" svakog minuta dok je app otvoren
+    setInterval(() => { if ($('dayType').value === 'auto' && document.activeElement !== $('customTime')) {
+      const n = new Date(); const cur = fmtTime(n.getHours() * 60 + n.getMinutes());
+      if ($('customTime').dataset.follow !== '0') { $('customTime').value = cur; renderRoutes(); }
+    } }, 60000);
+    $('customTime').addEventListener('input', () => { $('customTime').dataset.follow = '0'; });
+    document.querySelector('.small-btn').addEventListener('click', () => { $('customTime').dataset.follow = '1'; });
+  </script>
+</body>
+</html>

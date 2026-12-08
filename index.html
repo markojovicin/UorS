@@ -844,7 +844,7 @@
     const catOf = lg => { const p = arr1(lg.Product)[0] || {}; const c = (p.catOutL || p.catOut || lg.name || '').toLowerCase(); const l = lineOf(lg);
       return /^u\d/i.test(l) || c.includes('u-bahn') ? 'u' : /^s\d/i.test(l) || c.includes('s-bahn') ? 's' : c.includes('tram') || c.includes('straßenbahn') ? 'tram' : c.includes('bus') ? 'bus' : 'u'; };
     const tramNo = () => /^\d+$/.test(String(cfg.tramLine).trim()) ? String(cfg.tramLine).trim() : '12';
-    const short = n => String(n || '').replace(/^Frankfurt \(Main\)\s*/, '');
+    const short = n => String(n || '').replace(/^(Frankfurt \(Main\)|F|Bad Homburg v\.d\.H\.|HG|Oberursel \(Taunus\))[\s-]+/, '');
     // Hod: tvoj tempo (min/km) na distancu; vazdušna linija × 1,3 za ulice.
     const paceMin = km => Math.max(1, Math.ceil(km * cfg.walkPace));
     function walkBetween(a, b) {

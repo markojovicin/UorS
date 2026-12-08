@@ -1,5 +1,5 @@
 // UorS service worker: app radi offline. Povećaj VERSION pri svakoj izmeni fajlova.
-const VERSION = 'uors-v2.7.0';
+const VERSION = 'uors-v2.7.1';
 const ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,8 @@ self.addEventListener('fetch', e => {
   // Stranica: prvo mreža (da stignu izmene), pa keš ako nema interneta.
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).then(res => {
+      // no-cache: uvek proveri na serveru (GitHub Pages inače keširа stranicu ~10 min)
+      fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put('./index.html', copy));
         return res;

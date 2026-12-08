@@ -369,7 +369,7 @@
   </main>
 
   <footer>
-    UorS · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.7.1</b> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -1464,7 +1464,9 @@
     // ---------- offline (service worker) ----------
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready)
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready)
           .then(() => { $('offlineState').textContent = 'Radi i bez interneta ✓'; })
           .catch(() => { $('offlineState').textContent = 'Offline režim nije dostupan u ovom pregledaču'; });
       });

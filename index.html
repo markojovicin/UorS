@@ -369,7 +369,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.7.1</b> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.7.2</b> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -541,7 +541,7 @@
     function refreshChrome() {
       if ($('lblHome')) $('lblHome').textContent = cfg.homeName || 'Kuća';
       if ($('lblWork')) $('lblWork').textContent = cfg.workName || 'Posao';
-      $('setupBanner').classList.toggle('show', !cfg.homeAddr || !cfg.workAddr);
+      $('setupBanner').classList.toggle('show', !isGeneric() && (!cfg.homeAddr || !cfg.workAddr));
       const isLive = liveEnabled() && live.status === 'ok';
       $('liveText').textContent = !cfg.rmvKey ? 'Procena' : isLive ? 'Uživo' : live.status === 'error' ? 'RMV greška' : 'RMV…';
       $('liveChip').classList.toggle('live', isLive);
@@ -791,11 +791,12 @@
     live.errCount = 0; live.pauseUntil = 0;
     const liveCtx = () => (profiles ? profiles.active : '') + '|' + state.shortcut + '|' + gen.dest + gen.dir;
     async function ensureLive(fromMin) {
-      if (!liveEnabled() || liveBusy || document.hidden || Date.now() < live.pauseUntil) return;
+      if (liveBusy) { live.again = true; return; }
+      if (!liveEnabled() || document.hidden || Date.now() < live.pauseUntil) return;
       const stale = neededLegs().filter(k => LEG_DEFS[k]() && (() => {
         const c = live.legs[k];
         const f = fromMin + (LEG_OFFSET[k] || 0);
-        return !c || Date.now() - c.at > 120000 || f < c.from - 1 || f > c.from + 20;
+        return !c || (k === 'gen' && c.ctx !== liveCtx()) || Date.now() - c.at > 120000 || f < c.from - 1 || f > c.from + 20;
       })());
       if (!stale.length) return;
       liveBusy = true;
@@ -814,7 +815,8 @@
         renderRoutes(true);
         if (isGeneric()) renderMap(); // adrese, stanice i izabrana veza su tek sada poznate
         // Samo ako je u međuvremenu promenjena prečica i nije bilo greške.
-        if (liveCtx() !== ctx && live.status === 'ok') ensureLive(getSelectedMinutes());
+        const again = live.again; live.again = false;
+        if ((again || liveCtx() !== ctx) && live.status === 'ok') ensureLive(getSelectedMinutes());
       }
     }
 
@@ -1070,6 +1072,7 @@
 
     async function fetchGen(key, fromMin) {
       const p = activeProfile(); if (!p) return;
+      const startCtx = liveCtx();
       const dest = p.dests[gen.dest];
       const [a, b] = gen.dir === 'to' ? [p.home, dest] : [dest, p.home];
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
@@ -1119,7 +1122,7 @@
           } catch (e) { /* varijanta nije dostupna, ostale ostaju */ }
         })
       ]);
-      live.legs[key] = { at: Date.now(), from: fromMin, trips };
+      live.legs[key] = { at: Date.now(), from: fromMin, trips, ctx: startCtx };
     }
 
     function renderGeneric(now) {
@@ -1128,7 +1131,7 @@
       const [a, b] = gen.dir === 'to' ? [p.home, dest] : [dest, p.home];
       const head = `<div class="section-title">${esc(p.name)} · ${esc(a.label)} → ${esc(b.label)}${liveEnabled() ? ' · uživo' : ''}</div>`;
       const gm = `<div class="card-actions">${checkBtn(a.addr, b.addr, 'Proveri u Google Maps')}</div>`;
-      const c = live.legs.gen;
+      const c = live.legs.gen && live.legs.gen.ctx === liveCtx() ? live.legs.gen : (live.legs.gen && live.legs.gen.err ? live.legs.gen : null);
       if (!liveEnabled() || !c || !c.trips.length) {
         const msg = !liveEnabled() ? 'Uživo radi za danas, sa RMV vezom.' : (c && c.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
         return head + `<div class="card"><p class="empty">${msg}</p>${gm}</div>`;

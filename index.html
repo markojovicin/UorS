@@ -102,6 +102,8 @@
     .opt-notes { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
     .opt-notes .warn { color: var(--warn); font-weight: 700; }
     .opt-src { font-size: 11.5px; color: var(--muted); padding: 4px 10px 0; }
+    .opt[data-sel] { cursor: pointer; }
+    .opt[data-sel="1"] { box-shadow: inset 3px 0 0 var(--accent); }
     .opt-body { margin-top: 6px; font-size: 12.5px; line-height: 1.5; color: #cbd5e1; }
     .live-tag::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); margin-right: 5px; vertical-align: 1px; }
     .icon-btn {
@@ -808,9 +810,9 @@
         stale.forEach(k => { live.legs[k] = { at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (live.legs[k] && live.legs[k].trips) || [], err: true }; });
       } finally {
         liveBusy = false;
-        if (isGeneric()) renderMap(); // adrese/stanice su možda tek sada poznate
         refreshChrome();
         renderRoutes(true);
+        if (isGeneric()) renderMap(); // adrese, stanice i izabrana veza su tek sada poznate
         // Samo ako je u međuvremenu promenjena prečica i nije bilo greške.
         if (liveCtx() !== ctx && live.status === 'ok') ensureLive(getSelectedMinutes());
       }
@@ -1018,6 +1020,7 @@
       $('genNav').innerHTML = btns.join('');
       $('genNav').style.gridTemplateColumns = `repeat(${btns.length}, 1fr)`;
     }
+    function selectOpt(i) { gen.sel = i; document.querySelectorAll('.opts .opt[data-sel]').forEach((el, k) => el.dataset.sel = k === i ? 1 : 0); renderMap(); }
     function selectGen(i, dir) { gen = { dest: i, dir }; live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes(); }
 
     // Adresa -> koordinate: prvo sačuvane (približne iz uvoza), pa RMV geokod (keš trajno).
@@ -1044,14 +1047,19 @@
       const Tp = (pt) => hhmmToMin(pt.time, pt.date);
       const legs = arr1(t.LegList && t.LegList.Leg);
       const parts = []; let walk = 0, pre = 0;
+      const geo = [];
+      const pt = x => x && x.lon != null && x.lat != null ? [+x.lon, +x.lat] : null;
       for (const l of legs) {
+        const ll = [pt(l.Origin), ...arr1(l.Stops && l.Stops.Stop).map(pt), pt(l.Destination)].filter(Boolean)
+          .filter((q, i, a) => !i || q[0] !== a[i - 1][0] || q[1] !== a[i - 1][1]);
+        if (ll.length > 1) geo.push({ kind: l.type === 'JNY' ? catOf(l) : 'walk', line: l.type === 'JNY' ? lineOf(l) : '', from: l.Origin && l.Origin.name, ll });
         if (l.type !== 'JNY') { const w = walkLegMin(l); if (parts.length) walk += w; else pre += w; continue; }
         parts.push({ line: lineOf(l), cat: catOf(l), from: l.Origin.name, to: l.Destination.name, dep: T(l.Origin), arr: T(l.Destination),
           delay: T(l.Origin) - Tp(l.Origin), rt: !!l.Origin.rtTime, track: l.Origin.rtTrack || l.Origin.track || '',
           cancelled: !!(l.cancelled || l.Origin.cancelled), walkBefore: parts.length ? Math.max(1, walk) : 0 });
         walk = 0;
       }
-      return { parts, pre, post: walk, walkOnly: parts.length ? 0 : legs.reduce((s2, l) => s2 + walkLegMin(l), 0) };
+      return { parts, pre, post: walk, geo, walkOnly: parts.length ? 0 : legs.reduce((s2, l) => s2 + walkLegMin(l), 0) };
     }
     // Pešačka putanja zadata pomacima (m) od stanice-sidra -> [lon,lat] tačke.
     function walkPathLL(w) {
@@ -1067,11 +1075,11 @@
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
       const now = new Date();
       const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-      const base = { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 5, numB: 0, maxChange: 3 };
+      const base = { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 5, numB: 0, maxChange: 3, passlist: 1 };
       const trips = [];
       const push = (pt, label) => {
-        if (!pt.parts.length) { trips.push({ onlyWalk: true, parts: [], startWalk: pt.walkOnly }); return; }
-        trips.push({ parts: pt.parts, startWalk: Math.max(1, pt.pre), postWalk: pt.post, variant: label });
+        if (!pt.parts.length) { trips.push({ onlyWalk: true, parts: [], startWalk: pt.walkOnly, geo: pt.geo }); return; }
+        trips.push({ parts: pt.parts, startWalk: Math.max(1, pt.pre), postWalk: pt.post, variant: label, geo: pt.geo || [] });
       };
       // Slobodna pretraga + po jedna za svaku omiljenu varijantu.
       const vias = (dest.via || []).slice(0, 3);
@@ -1101,7 +1109,7 @@
                 const y = second.find(z => z.parts[0].dep - z.pre >= ready);
                 if (!y) continue;
                 const p2 = y.parts.map((q, i) => i ? q : { ...q, walkBefore: Math.max(1, x.post + wMin + y.pre) });
-                push({ parts: [...x.parts, ...p2], pre: x.pre, post: y.post }, v.label);
+                push({ parts: [...x.parts, ...p2], pre: x.pre, post: y.post, geo: [...x.geo, { kind: 'shortcut', ll: toStation ? ll : [...ll].reverse() }, ...y.geo] }, v.label);
               }
               return;
             }
@@ -1126,9 +1134,9 @@
         return head + `<div class="card"><p class="empty">${msg}</p>${gm}</div>`;
       }
       const opts = c.trips.map(t => {
-        if (t.onlyWalk) return { onlyWalk: true, parts: [], changes: 0, buffer: Infinity, walk: t.startWalk, leave: now, home: now + t.startWalk, tight: false, miss: false };
+        if (t.onlyWalk) return { onlyWalk: true, geo: t.geo, parts: [], changes: 0, buffer: Infinity, walk: t.startWalk, leave: now, home: now + t.startWalk, tight: false, miss: false };
         const o = rateOption({ parts: t.parts, startWalk: t.startWalk });
-        o.variant = t.variant;
+        o.variant = t.variant; o.geo = t.geo;
         o.walk += t.postWalk; o.home = t.parts[t.parts.length - 1].arr + t.postWalk; // "home" = dolazak na cilj
         return o;
       }).filter(o => o.leave >= now && !o.parts.some(x => x.cancelled) && !o.miss)
@@ -1143,15 +1151,19 @@
       // Uvek prikaži i najbolju vezu svake omiljene varijante.
       const varBest = (dest.via || []).map(v => opts.find(o => o.variant === v.label)).filter(o => o && o !== fastest && o !== calm);
       const shown = [fastest, ...(calm ? [calm] : []), ...varBest, ...opts.filter(o => o !== fastest && o !== calm && !varBest.includes(o))].slice(0, 6);
+      const prevSel = gen.shown && gen.shown[gen.sel || 0];
+      gen.shown = shown;
+      if (!prevSel || !shown.includes(prevSel)) gen.sel = 0;
+      const selAttr = o => ` onclick="selectOpt(${shown.indexOf(o)})" data-sel="${shown.indexOf(o) === (gen.sel || 0) ? 1 : 0}"`;
       const d = q => q.delay > 0 ? `<span class="late">+${q.delay}</span>` : (q.rt ? '<span class="ontime">✓</span>' : '');
       const html = shown.map(o => {
         const tag = o === fastest ? '<span class="tag fast">Najbrže</span>' : o === calm ? '<span class="tag calm">Manje stresa</span>' : '';
-        if (o.onlyWalk) return `<div class="opt${o === fastest ? ' best' : ''}"><div class="opt-head">${tag}<span class="pill pill-walk mini">Peške</span><span class="opt-home">stiže <b>${fmtTime(o.home)}</b></span></div><div class="opt-notes">${o.walk} min hoda</div></div>`;
+        if (o.onlyWalk) return `<div class="opt${o === fastest ? ' best' : ''}"${selAttr(o)}><div class="opt-head">${tag}<span class="pill pill-walk mini">Peške</span><span class="opt-home">stiže <b>${fmtTime(o.home)}</b></span></div><div class="opt-notes">${o.walk} min hoda</div></div>`;
         const pills = o.parts.map(q => `<span class="pill pill-${q.cat === 'tram' ? 'tram' : q.cat === 'bus' ? 'bus' : q.cat === 's' ? 's' : 'u'} mini">${esc(q.line)}</span>`).join('');
         const go = o.leave - now;
         const steps = o.parts.map((q, i) => `${i ? ' → ' : ''}${esc(q.line)} <b>${fmtTime(q.dep)}</b>${d(q)} ${esc(short(q.from))}`).join('');
         const notes = [...(o.variant ? [`<b>${esc(o.variant)}</b>`] : []), o.changes === 0 ? 'bez presedanja' : o.tight ? `<span class="warn">tesno presedanje (${o.buffer} min)</span>` : `presedanje, rezerva ${o.buffer} min`, `hod ${o.walk} min`];
-        return `<div class="opt${o === fastest ? ' best' : o === calm ? ' calm' : ''}">
+        return `<div class="opt${o === fastest ? ' best' : o === calm ? ' calm' : ''}"${selAttr(o)}>
           <div class="opt-head">${tag}${pills}<span class="opt-go">${go <= 0 ? 'kreni sada' : 'kreni za ' + go + ' min (' + fmtTime(o.leave) + ')'}</span><span class="opt-home">stiže <b>${fmtTime(o.home)}</b>${o !== fastest ? ` <small>+${o.home - fastest.home}</small>` : ''}</span></div>
           <div class="opt-body">${o.startWalk}′ peške · ${steps} → ${esc(b.label)}</div>
           <div class="opt-notes">${notes.join(' · ')}</div></div>`;
@@ -1170,8 +1182,11 @@
       const pts = [placeLL(p.home), ...p.dests.map(placeLL)].filter(Boolean);
       const paths = (p.paths || []).map(pa => ({ pa, ll: pathLL({ ...pa, anchor: p.dests.find(d => d.id === pa.anchor) || p.home }) })).filter(x => x.ll);
       (dest.via || []).filter(v => v.walk).forEach(v => { const ll = walkPathLL(v.walk); if (ll) paths.push({ pa: { label: v.walk.label || 'prečica', endLabel: v.walk.endLabel || '' }, ll, small: true }); });
-      // Sa pešačkom rutom: zumiraj na ciljeve i rutu (kuća je daleko); inače kuća + cilj.
-      const focus = (p.paths || []).length ? [...p.dests.map(placeLL).filter(Boolean)] : [placeLL(p.home), placeLL(dest)].filter(Boolean);
+      // Izabrana veza (dodir na opciju) se crta na mapi; bez nje: kuća + cilj (+ pešačka ruta).
+      const sel = gen.shown && gen.shown[gen.sel || 0];
+      const route = sel && sel.geo && sel.geo.length ? sel.geo : null;
+      const focus = route ? route.flatMap(g2 => g2.ll) : (p.paths || []).length ? [...p.dests.map(placeLL).filter(Boolean)] : [placeLL(p.home), placeLL(dest)].filter(Boolean);
+      if (route) { [placeLL(p.home), placeLL(dest)].filter(Boolean).forEach(q => focus.push(q)); }
       paths.forEach(x => focus.push(...x.ll));
       if (focus.length < 2) { $('routeMap').innerHTML = `<text x="200" y="170" fill="#64748b" font-size="11" text-anchor="middle">Mapa se crta kad RMV pronađe adrese</text>`; return; }
       const lons = focus.map(q => q[0]), lats = focus.map(q => q[1]);
@@ -1186,7 +1201,20 @@
       for (let y = VB.pad; y < VB.h; y += km * SCALE) g.push(`M0 ${y.toFixed(1)}H${VB.w}`);
       svg += `<path d="${g.join('')}" stroke="#1e293b" stroke-width=".6" opacity=".6"/>`;
       const H = placeLL(p.home), D = placeLL(dest);
-      if (H && D && inView(H)) svg += `<path d="${d([H, D])}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" opacity=".6"/>`;
+      if (!route && H && D && inView(H)) svg += `<path d="${d([H, D])}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" opacity=".6"/>`;
+      if (route) {
+        const COL = { u: '#0066b3', s: '#009640', tram: '#e30613', bus: '#951b81' };
+        for (const g2 of route) {
+          if (g2.kind === 'walk') svg += `<path d="${d(g2.ll)}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/>`;
+          else if (g2.kind === 'shortcut') svg += `<path d="${d(g2.ll)}" fill="none" stroke="#a78bfa" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+          else svg += `<path d="${d(g2.ll)}" fill="none" stroke="${COL[g2.kind] || '#0066b3'}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+        }
+        route.filter(g2 => g2.kind !== 'walk' && g2.kind !== 'shortcut').forEach(g2 => {
+          const [x, y] = proj(g2.ll[0]);
+          svg += `<circle cx="${x}" cy="${y}" r="3.5" fill="#0b1222" stroke="#fff" stroke-width="1.5"/>`;
+          svg += `<text x="${x - 7}" y="${y + 3}" fill="#cbd5e1" font-size="9" text-anchor="end"><tspan font-weight="800">${esc(g2.line)}</tspan> ${esc(short(g2.from))}</text>`;
+        });
+      }
       for (const x of paths) {
         svg += `<path d="${d(x.ll)}" fill="none" stroke="#a78bfa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
         svg += `<path d="${d(x.ll)}" fill="none" stroke="#ede9fe" stroke-width="1.2" stroke-dasharray="1 6" stroke-linecap="round"/>`;
@@ -1205,7 +1233,7 @@
       svg += `<circle id="gpsAcc" r="0" fill="#38bdf8" fill-opacity=".12" stroke="#38bdf8" stroke-opacity=".35" visibility="hidden"/>`;
       svg += `<circle id="gpsPulse" class="pulse" r="8" fill="#38bdf8" visibility="hidden"/><circle id="gpsDot" r="5" fill="#38bdf8" stroke="#fff" stroke-width="1.8" visibility="hidden"/>`;
       $('routeMap').innerHTML = svg;
-      $('mapStatus').innerHTML = `<span>${esc(p.name)}: ${esc(p.home.label)} → ${esc(dest.label)}${paths.length ? ' · ljubičasto: pešačka ruta' : ''}</span>`;
+      $('mapStatus').innerHTML = `<span>${esc(p.name)}: ${route ? 'izabrana veza' + (sel.home ? ' (stiže ' + fmtTime(sel.home) + ')' : '') + ' · dodirni drugu opciju da je vidiš' : esc(p.home.label) + ' → ' + esc(dest.label)}${paths.length ? ' · ljubičasto: pešačko' : ''}</span>`;
       updateMapMarker();
     }
 

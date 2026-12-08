@@ -1048,12 +1048,27 @@
       const vias = (dest.via || []).slice(0, 3);
       const results = await Promise.all([
         rmvGet('trip', base).then(j => ({ j, v: null })),
-        ...vias.map(v => stopId(v.stop).then(st => rmvGet('trip', { ...base, viaId: st.id })).then(j => ({ j, v })).catch(() => ({ j: {}, v })))
+        ...vias.map(async v => {
+          try {
+            const q = { ...base };
+            if (v.stop) q.viaId = (await stopId(v.stop)).id;
+            let hw = 0;
+            // Varijanta sa tvojom stanicom kod kuće (npr. prečicom peške): kreni/završi na toj stanici, hod računamo sami.
+            if (v.homeStop) {
+              const hs = await stopId(v.homeStop);
+              const hl = await geocode(p.home);
+              hw = hs.lat != null ? paceMin(kmBetween(hl, [hs.lon, hs.lat]) * (v.shortcut || 1.15)) : 5;
+              if (gen.dir === 'to') { delete q.originCoordLat; delete q.originCoordLong; q.originId = hs.id; }
+              else { delete q.destCoordLat; delete q.destCoordLong; q.destId = hs.id; }
+            }
+            return { j: await rmvGet('trip', q), v, hw };
+          } catch (e) { return { j: {}, v }; }
+        })
       ]);
       const T = (pt) => hhmmToMin(pt.rtTime || pt.time, pt.rtDate || pt.date);
       const Tp = (pt) => hhmmToMin(pt.time, pt.date);
       const trips = [];
-      for (const { j, v } of results) for (const t of arr1(j.Trip)) {
+      for (const { j, v, hw = 0 } of results) for (const t of arr1(j.Trip)) {
         const legs = arr1(t.LegList && t.LegList.Leg);
         const parts = []; let walk = 0, pre = 0, post = 0;
         for (const l of legs) {
@@ -1064,6 +1079,7 @@
           walk = 0;
         }
         post = walk;
+        if (hw) { if (gen.dir === 'to') pre += hw; else post += hw; }
         if (!parts.length) {
           const w = legs.reduce((s2, l) => s2 + walkLegMin(l), 0);
           trips.push({ onlyWalk: true, parts: [], startWalk: w });

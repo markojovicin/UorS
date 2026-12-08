@@ -153,19 +153,34 @@
       border-radius: 12px; padding: 8px 10px;
     }
 
-    /* Map */
+    /* Map (SVG iz GeoJSON koordinata, u razmeri, offline) */
     .map {
-      position: relative; height: 200px; border-radius: 16px; overflow: hidden;
-      background: linear-gradient(180deg, #0a1020, #0c1428);
+      position: relative; border-radius: 16px; overflow: hidden;
+      background: radial-gradient(500px 260px at 60% 30%, #0e1830, #0a1020);
       border: 1px solid var(--line);
     }
+    .map svg { width: 100%; height: 340px; display: block; }
+    .map text { font-family: inherit; }
     .map-badge {
       position: absolute; left: 8px; top: 8px;
       background: rgba(11,18,34,.85); border: 1px solid var(--line); color: var(--muted);
       padding: 4px 8px; border-radius: 8px; font-size: 10.5px; font-weight: 600;
     }
-    .map svg { width: 100%; height: 100%; display: block; }
-    .map text { font-family: inherit; }
+    .map-loc {
+      position: absolute; right: 8px; top: 8px;
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(11,18,34,.9); border: 1px solid var(--line); color: var(--text);
+      padding: 6px 9px; border-radius: 9px; font-size: 11.5px; font-weight: 700;
+    }
+    .map-loc.on { border-color: rgba(56,189,248,.7); color: #bae6fd; }
+    .map-status {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px; border-top: 1px solid var(--line);
+      font-size: 12px; color: var(--muted); background: rgba(15,23,42,.7); min-height: 34px; line-height: 1.4;
+    }
+    .map-status b { color: var(--text); }
+    .map-status .bar { flex: 1; height: 4px; border-radius: 2px; background: #1e293b; overflow: hidden; min-width: 50px; }
+    .map-status .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
     .pulse { animation: pulse 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
     @keyframes pulse { 0% { opacity: .8; transform: scale(.6); } 80%,100% { opacity: 0; transform: scale(2.4); } }
 
@@ -288,33 +303,10 @@
     <div class="notice">⚠️ <span>Vremena su <b>procena po taktu</b> (npr. U2 na 15 min u špicu), ne pravi red vožnje. Za tačan polazak dodirni <b>„Proveri uživo“</b> na kartici. Pravi RMV podaci stižu kada se poveže API ključ.</span></div>
 
     <div class="map">
-      <span class="map-badge">Šema (nije u razmeri)</span>
-      <svg id="routeMap" viewBox="0 0 400 200" aria-hidden="true">
-        <path d="M 0 172 Q 130 160, 220 174 T 400 164" fill="none" stroke="#1d4ed8" stroke-width="12" opacity="0.28" stroke-linecap="round"/>
-        <path d="M 60 18 L 112 102 L 160 150" fill="none" stroke="#009640" stroke-width="3" opacity=".55"/>
-        <text x="50" y="14" fill="#4ade80" font-size="9" opacity=".8">S5 Bad Homburg</text>
-        <path d="M 150 24 L 182 62" fill="none" stroke="#951b81" stroke-width="2.5" stroke-dasharray="4 3"/>
-        <path d="M 182 62 L 192 112 L 204 150" fill="none" stroke="#0066b3" stroke-width="4" stroke-linecap="round"/>
-        <path d="M 204 150 L 160 150 L 150 166" fill="none" stroke="#e30613" stroke-width="2.5"/>
-
-        <circle cx="150" cy="24" r="4" fill="#f1f5f9"/>
-        <text id="lblHome" x="158" y="27" fill="#cbd5e1" font-size="10">Kuća</text>
-
-        <circle cx="182" cy="62" r="5" fill="#0066b3" stroke="#fff" stroke-width="1.5"/>
-        <text x="191" y="65" fill="#93c5fd" font-size="10" font-weight="700">P+R Nieder-Eschbach · U2</text>
-
-        <circle cx="204" cy="150" r="5" fill="#0066b3" stroke="#fff" stroke-width="1.5"/>
-        <text x="212" y="148" fill="#cbd5e1" font-size="9.5">Willy-Brandt-Platz</text>
-
-        <circle cx="160" cy="150" r="5" fill="#009640" stroke="#fff" stroke-width="1.5"/>
-        <text x="96" y="146" fill="#cbd5e1" font-size="9.5">Hauptbahnhof</text>
-
-        <circle cx="150" cy="166" r="5" fill="#e30613" stroke="#fff" stroke-width="1.5"/>
-        <text id="lblWork" x="160" y="186" fill="#fca5a5" font-size="10" font-weight="700">Posao</text>
-
-        <circle id="gpsPulse" class="pulse" cx="150" cy="24" r="7" fill="#38bdf8"/>
-        <circle id="gpsDot" cx="150" cy="24" r="4.5" fill="#38bdf8" stroke="#fff" stroke-width="1.5"/>
-      </svg>
+      <svg id="routeMap" viewBox="0 0 400 340" role="img" aria-label="Mapa rute: Ober-Erlenbach, P+R Nieder-Eschbach, U2, Willy-Brandt-Platz"></svg>
+      <span class="map-badge">Mapa u razmeri · offline</span>
+      <button class="map-loc" id="locBtn" onclick="toggleLocation()">📍 <span id="locLabel">Gde sam?</span></button>
+      <div class="map-status" id="mapStatus"></div>
     </div>
 
     <section id="results" style="display:flex;flex-direction:column;gap:10px;"></section>
@@ -400,7 +392,7 @@
     let cfg = loadSettings();
     let state = { shortcut: 'toWork', onPlatform: false, winterMode: true };
 
-    const PINS = { toWork: { x: 150, y: 24 }, prOnly: { x: 182, y: 62 }, toHome: { x: 150, y: 166 }, fromHere: { x: 204, y: 150 } };
+    const PINS = { toWork: 'home', prOnly: 'pr', toHome: 'work', fromHere: 'wbp' };
 
     // ---------- helpers ----------
     const $ = id => document.getElementById(id);
@@ -470,16 +462,16 @@
     function selectShortcut(sc) {
       state.shortcut = sc;
       document.querySelectorAll('#shortcuts button').forEach(b => b.classList.toggle('active', b.dataset.sc === sc));
-      const p = PINS[sc];
-      ['gpsDot', 'gpsPulse'].forEach(id => { $(id).setAttribute('cx', p.x); $(id).setAttribute('cy', p.y); });
+      if (sc === 'fromHere' && geo.watch === null) toggleLocation();
+      updateMapMarker();
       renderRoutes();
     }
     function liveInfo() {
       toast(cfg.rmvKey ? 'Ključ je sačuvan. Live povezivanje sa RMV još nije uključeno.' : 'Live RMV čeka API ključ. Do tada: procena + „Proveri uživo“.');
     }
     function refreshChrome() {
-      $('lblHome').textContent = cfg.homeName || 'Kuća';
-      $('lblWork').textContent = cfg.workName || 'Posao';
+      if ($('lblHome')) $('lblHome').textContent = cfg.homeName || 'Kuća';
+      if ($('lblWork')) $('lblWork').textContent = cfg.workName || 'Posao';
       $('setupBanner').classList.toggle('show', !cfg.homeAddr || !cfg.workAddr);
       $('liveText').textContent = cfg.rmvKey ? 'Ključ ✓' : 'Procena';
       $('liveChip').classList.toggle('live', !!cfg.rmvKey);
@@ -600,6 +592,189 @@
       $('results').innerHTML = html;
     }
 
+    // ---------- mapa (GeoJSON -> SVG, sve lokalno, bez mape sa interneta) ----------
+    // Koordinate [lon, lat] stanica i trasa (približne, iz javnih podataka). Kućna adresa NIJE ovde:
+    // "Ober-Erlenbach" je samo centar mesta.
+    const GEO = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', properties: { kind: 'river', name: 'Main' }, geometry: { type: 'LineString', coordinates: [[8.585, 50.0960], [8.610, 50.0965], [8.630, 50.0975], [8.645, 50.0992], [8.657, 50.1010], [8.667, 50.1020], [8.677, 50.1036], [8.688, 50.1046], [8.700, 50.1040], [8.715, 50.1025]] } },
+        { type: 'Feature', properties: { kind: 's5', name: 'S5' }, geometry: { type: 'LineString', coordinates: [[8.6183, 50.2186], [8.6150, 50.1960], [8.6080, 50.1720], [8.6010, 50.1500], [8.6050, 50.1250], [8.6394, 50.1188], [8.6629, 50.1069]] } },
+        { type: 'Feature', properties: { kind: 'u2', name: 'U2 sever' }, geometry: { type: 'LineString', coordinates: [[8.6440, 50.2190], [8.6500, 50.2100], [8.6566, 50.2003]] } },
+        { type: 'Feature', properties: { kind: 'car', name: 'Auto / bus' }, geometry: { type: 'LineString', coordinates: [[8.6660, 50.2330], [8.6645, 50.2250], [8.6615, 50.2160], [8.6590, 50.2080], [8.6570, 50.2020]] } },
+        { type: 'Feature', properties: { kind: 'u2', name: 'U2' }, geometry: { type: 'LineString', coordinates: [[8.6566, 50.2003], [8.6621, 50.1818], [8.6608, 50.1766], [8.6570, 50.1700], [8.6560, 50.1640], [8.6530, 50.1575], [8.6652, 50.1502], [8.6696, 50.1453], [8.6727, 50.1422], [8.6747, 50.1386], [8.6757, 50.1349], [8.6779, 50.1287], [8.6797, 50.1236], [8.6806, 50.1196], [8.6814, 50.1162], [8.6786, 50.1140], [8.6744, 50.1089]] } },
+        { type: 'Feature', properties: { kind: 'tram', name: 'Tram' }, geometry: { type: 'LineString', coordinates: [[8.6744, 50.1089], [8.6700, 50.1066], [8.6643, 50.1036]] } }
+      ]
+    };
+    const STOPS = {
+      home: { lonlat: [8.6660, 50.2330], label: 'lblHome', town: 'Ober-Erlenbach' },
+      pr:   { lonlat: [8.6566, 50.2003], name: 'P+R Nieder-Eschbach · U2' },
+      wbp:  { lonlat: [8.6744, 50.1089], name: 'Willy-Brandt-Platz' },
+      hbf:  { lonlat: [8.6629, 50.1069], name: 'Hauptbahnhof' },
+      work: { lonlat: [8.6643, 50.1036], label: 'lblWork' },
+      bh:   { lonlat: [8.6183, 50.2186], name: 'Bad Homburg' },
+      hw:   { lonlat: [8.6786, 50.1140], name: 'Hauptwache' },
+      hed:  { lonlat: [8.6530, 50.1575], name: 'Heddernheim' },
+      bon:  { lonlat: [8.6621, 50.1818], name: 'Bonames Mitte' }
+    };
+    // Glavna ruta (kuća -> P+R -> U2 -> WBP -> posao) za računanje pozicije na ruti.
+    const MAIN_ROUTE = ['car', 'u2', 'tram'].flatMap(k => GEO.features.filter(f => f.properties.kind === k && f.properties.name !== 'U2 sever'))
+      .flatMap((f, i) => i ? f.geometry.coordinates.slice(1) : f.geometry.coordinates);
+    const ROUTE_LEGS = [ // indeksi tačaka gde počinje deo puta
+      { from: 0, name: 'auto/bus do P+R' },
+      { from: 4, name: 'U2 do Willy-Brandt-Platz' },
+      { from: 20, name: 'tramvaj do posla' }
+    ];
+
+    // Projekcija: ekvirektangularna oko 50.17° (dovoljno tačno za 15 km), sever gore.
+    const BBOX = { w: 8.585, e: 8.715, s: 50.097, n: 50.240 };
+    const KX = Math.cos(50.17 * Math.PI / 180) * 111.32, KY = 111.2; // km po stepenu
+    const VB = { w: 400, h: 340, pad: 14 };
+    const SCALE = Math.min((VB.w - 2 * VB.pad) / ((BBOX.e - BBOX.w) * KX), (VB.h - 2 * VB.pad) / ((BBOX.n - BBOX.s) * KY)); // px po km
+    const OX = (VB.w - (BBOX.e - BBOX.w) * KX * SCALE) / 2;
+    const proj = ([lon, lat]) => [OX + (lon - BBOX.w) * KX * SCALE, VB.pad + (BBOX.n - lat) * KY * SCALE];
+    const kmBetween = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY);
+
+    const STYLE = {
+      river: 'fill="none" stroke="#0e7490" stroke-width="5" stroke-opacity=".35" stroke-linecap="round" stroke-linejoin="round"',
+      s5:    'fill="none" stroke="#009640" stroke-width="2.5" stroke-opacity=".5" stroke-linejoin="round"',
+      car:   'fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"',
+      u2:    'fill="none" stroke="#0066b3" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"',
+      tram:  'fill="none" stroke="#e30613" stroke-width="3" stroke-linecap="round"'
+    };
+
+    function renderMap() {
+      const d = c => c.map((p, i) => (i ? 'L' : 'M') + proj(p).map(v => v.toFixed(1)).join(' ')).join(' ');
+      let svg = '';
+      // mreža na 2 km
+      const g = [];
+      for (let km = 0; km * SCALE < VB.w; km += 2) g.push(`M${(OX + km * SCALE).toFixed(1)} 0V${VB.h}`);
+      for (let km = 0; km * SCALE < VB.h; km += 2) g.push(`M0 ${(VB.pad + km * SCALE).toFixed(1)}H${VB.w}`);
+      svg += `<path d="${g.join('')}" stroke="#1e293b" stroke-width=".6" opacity=".6"/>`;
+      for (const f of GEO.features) {
+        const k = f.properties.kind;
+        const extra = f.properties.name === 'U2 sever' ? ' stroke-opacity=".35"' : '';
+        svg += `<path d="${d(f.geometry.coordinates)}" ${STYLE[k]}${extra}/>`;
+      }
+      // labele reka i linija
+      const lbl = (ll, t, attrs) => { const [x, y] = proj(ll); return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" ${attrs}>${t}</text>`; };
+      svg += lbl([8.592, 50.0990], 'Main', 'fill="#22d3ee" font-size="9" font-style="italic" opacity=".6"');
+      svg += lbl([8.6045, 50.1880], 'S5', 'fill="#4ade80" font-size="9" font-weight="700" opacity=".75"');
+      svg += lbl([8.6640, 50.1900], 'U2', 'fill="#93c5fd" font-size="10" font-weight="800"');
+      // manje stanice
+      for (const k of ['bh', 'bon', 'hed', 'hw', 'hbf']) {
+        const [x, y] = proj(STOPS[k].lonlat);
+        const left = k === 'bh' || k === 'hed' || k === 'hbf';
+        const col = k === 'bh' || k === 'hbf' ? '#009640' : '#0066b3';
+        svg += `<circle cx="${x}" cy="${y}" r="3" fill="#0b1222" stroke="${col}" stroke-width="2"/>`;
+        svg += `<text x="${x + (left ? -6 : 6)}" y="${y + 3}" fill="#94a3b8" font-size="9" text-anchor="${left ? 'end' : 'start'}">${STOPS[k].name}</text>`;
+      }
+      // glavne tačke
+      const main = (k, fill, r, html) => { const [x, y] = proj(STOPS[k].lonlat); return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="1.5"/>` + html(x, y); };
+      svg += main('home', '#f1f5f9', 4.5, (x, y) => `<text id="lblHome" x="${x + 8}" y="${y + 1}" fill="#e2e8f0" font-size="10.5" font-weight="700">Kuća</text><text x="${x + 8}" y="${y + 12}" fill="#64748b" font-size="8.5">Ober-Erlenbach</text>`);
+      svg += main('pr', '#0066b3', 5.5, (x, y) => `<text x="${x + 9}" y="${y + 4}" fill="#93c5fd" font-size="10" font-weight="700">P+R Nieder-Eschbach</text>`);
+      svg += main('wbp', '#0066b3', 5, (x, y) => `<text x="${x + 8}" y="${y + 4}" fill="#cbd5e1" font-size="9.5">Willy-Brandt-Pl.</text>`);
+      svg += main('work', '#e30613', 5, (x, y) => `<text id="lblWork" x="${x - 8}" y="${y + 13}" fill="#fca5a5" font-size="10" font-weight="700" text-anchor="end">Posao</text>`);
+      // razmera 2 km
+      const sx = VB.w - 14 - 2 * SCALE, sy = VB.h - 12;
+      svg += `<path d="M${sx} ${sy - 3}V${sy}H${sx + 2 * SCALE}V${sy - 3}" fill="none" stroke="#64748b" stroke-width="1.2"/><text x="${sx + SCALE}" y="${sy - 5}" fill="#64748b" font-size="8.5" text-anchor="middle">2 km</text>`;
+      svg += `<text x="${VB.w - 14}" y="18" fill="#475569" font-size="10" text-anchor="end" font-weight="700" dy="22">N ↑</text>`;
+      // marker
+      svg += `<circle id="gpsAcc" r="0" fill="#38bdf8" fill-opacity=".12" stroke="#38bdf8" stroke-opacity=".35" visibility="hidden"/>`;
+      svg += `<circle id="gpsPulse" class="pulse" r="8" fill="#38bdf8"/><circle id="gpsDot" r="5" fill="#38bdf8" stroke="#fff" stroke-width="1.8"/>`;
+      $('routeMap').innerHTML = svg;
+      updateMapMarker();
+    }
+
+    // Najbliža tačka na ruti: vraća km od početka, ukupno km, udaljenost od rute.
+    function snapToRoute(ll) {
+      let best = { off: Infinity }, acc = 0;
+      for (let i = 0; i < MAIN_ROUTE.length - 1; i++) {
+        const a = MAIN_ROUTE[i], b = MAIN_ROUTE[i + 1];
+        const ax = (b[0] - a[0]) * KX, ay = (b[1] - a[1]) * KY;
+        const px = (ll[0] - a[0]) * KX, py = (ll[1] - a[1]) * KY;
+        const len2 = ax * ax + ay * ay;
+        const t = len2 ? Math.max(0, Math.min(1, (px * ax + py * ay) / len2)) : 0;
+        const off = Math.hypot(px - t * ax, py - t * ay);
+        const seg = Math.sqrt(len2);
+        if (off < best.off) best = { off, along: acc + t * seg, seg: i, point: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])] };
+        acc += seg;
+      }
+      best.total = acc;
+      return best;
+    }
+
+    const GEO_KEY = 'uors_geo_on';
+    const geo = { watch: null, pos: null };
+
+    function toggleLocation() {
+      if (geo.watch !== null) {
+        navigator.geolocation.clearWatch(geo.watch);
+        geo.watch = null; geo.pos = null;
+        localStorage.removeItem(GEO_KEY);
+        updateMapMarker();
+        return;
+      }
+      if (!('geolocation' in navigator)) { toast('Ovaj pregledač ne daje lokaciju'); return; }
+      geo.watch = navigator.geolocation.watchPosition(p => {
+        geo.pos = { ll: [p.coords.longitude, p.coords.latitude], acc: p.coords.accuracy };
+        localStorage.setItem(GEO_KEY, '1');
+        updateMapMarker();
+      }, err => {
+        if (geo.watch !== null) navigator.geolocation.clearWatch(geo.watch);
+        geo.watch = null; geo.pos = null; localStorage.removeItem(GEO_KEY);
+        toast(err.code === 1 ? 'Lokacija nije dozvoljena (Podešavanja → Safari/UorS → Lokacija)' : 'Lokacija trenutno nije dostupna');
+        updateMapMarker();
+      }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+      updateMapMarker();
+    }
+
+    function setMarker(xy, show = true) {
+      ['gpsDot', 'gpsPulse'].forEach(id => { const el = $(id); if (!el) return; el.setAttribute('cx', xy[0]); el.setAttribute('cy', xy[1]); el.setAttribute('visibility', show ? 'visible' : 'hidden'); });
+    }
+
+    function updateMapMarker() {
+      if (!$('gpsDot')) return;
+      const on = geo.watch !== null;
+      $('locBtn').classList.toggle('on', on);
+      $('locLabel').textContent = on ? (geo.pos ? 'Prati se' : 'Tražim…') : 'Gde sam?';
+      const acc = $('gpsAcc');
+      if (on && geo.pos) {
+        const ll = geo.pos.ll;
+        const inside = ll[0] > BBOX.w && ll[0] < BBOX.e && ll[1] > BBOX.s && ll[1] < BBOX.n;
+        const sn = snapToRoute(ll);
+        if (inside) {
+          const [x, y] = proj(ll);
+          setMarker([x, y]);
+          acc.setAttribute('cx', x); acc.setAttribute('cy', y);
+          acc.setAttribute('r', Math.min(40, (geo.pos.acc / 1000) * SCALE).toFixed(1));
+          acc.setAttribute('visibility', 'visible');
+        } else {
+          setMarker(proj(sn.point), false); acc.setAttribute('visibility', 'hidden');
+        }
+        const pct = Math.round(sn.along / sn.total * 100);
+        const legName = [...ROUTE_LEGS].reverse().find(l => sn.seg >= l.from).name;
+        const left = (sn.total - sn.along).toFixed(1).replace('.', ',');
+        let msg;
+        if (!inside) msg = `Van mape · ${kmBetween(ll, STOPS.pr.lonlat).toFixed(0)} km do P+R`;
+        else if (sn.off > 0.6) msg = `Van rute (${sn.off.toFixed(1).replace('.', ',')} km) · najbliže: ${legName}`;
+        else msg = `Na ruti: <b>${legName}</b> · još ~${left} km`;
+        $('mapStatus').innerHTML = `<span>${msg}</span>` + (inside && sn.off <= 0.6 ? `<span class="bar"><i style="width:${pct}%"></i></span>` : '');
+        return;
+      }
+      acc && acc.setAttribute('visibility', 'hidden');
+      const key = PINS[state.shortcut] || 'home';
+      setMarker(proj(STOPS[key].lonlat));
+      const total = snapToRoute(STOPS.work.lonlat).total.toFixed(1).replace('.', ',');
+      $('mapStatus').innerHTML = on
+        ? '<span>Tražim lokaciju… (ostaje samo na telefonu)</span>'
+        : `<span>Ruta ~${total} km · <b>📍 Gde sam?</b> prikazuje tvoju poziciju na ruti (lokacija se nigde ne šalje)</span>`;
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && geo.watch !== null) { navigator.geolocation.clearWatch(geo.watch); geo.watch = null; geo.paused = true; }
+      else if (!document.hidden && geo.paused) { geo.paused = false; toggleLocation(); }
+    });
+
     // ---------- settings ----------
     const FIELDS = Object.keys(DEFAULTS);
     function openSettings() {
@@ -636,8 +811,10 @@
       $('offlineState').textContent = 'Offline režim nije dostupan u ovom pregledaču';
     }
 
+    renderMap();
     refreshChrome();
     resetToNow();
+    if (localStorage.getItem(GEO_KEY) === '1') toggleLocation();
     // osveži "Sada" svakog minuta dok je app otvoren
     setInterval(() => { if ($('dayType').value === 'auto' && document.activeElement !== $('customTime')) {
       const n = new Date(); const cur = fmtTime(n.getHours() * 60 + n.getMinutes());

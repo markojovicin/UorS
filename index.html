@@ -543,6 +543,7 @@
       $('liveNoticeText').innerHTML = !cfg.rmvKey
         ? 'Vremena su <b>procena po taktu</b>. Za prava RMV vremena i kašnjenja upiši RMV ključ u Podešavanja (radi za danas). Bez interneta ostaje procena.'
         : $('dayType').value !== 'auto' ? 'Za izabrani dan su vremena <b>procena po taktu</b>. RMV uživo radi za danas.'
+        : live.status === 'error' && /fetch|load failed|network/i.test(live.msg) && !(cfg.proxyUrl || RMV_PROXY) ? 'RMV ne dozvoljava pozive direktno iz pregledača, pa je potreban mali proxy (uputstvo je u chatu). Do tada: <b>procena po taktu</b>.'
         : live.status === 'error' ? `RMV trenutno ne odgovara (${esc(live.msg)}). Prikazujem <b>procenu po taktu</b>.`
         : 'Učitavam RMV polaske…';
     }
@@ -670,6 +671,7 @@
     // Ključ: Marko je 8.12.2026 tražio da bude u kodu (repo je javan, pa ga svako može videti; RMV ga može ukinuti/zameniti).
     // Ključ upisan u Podešavanja ima prednost. Bez interneta -> procena po taktu.
     const RMV_BASE = 'https://www.rmv.de/hapi/';
+    const RMV_PROXY = ''; // adresa Markovog Cloudflare Workera (uors-rmv-worker.js), kad je napravi
     const STOP_CACHE_KEY = 'uors_rmv_stops2';
     function cachedStop(name) { try { return JSON.parse(localStorage.getItem(STOP_CACHE_KEY) || '{}')[name] || null; } catch (e) { return null; } }
     const live = { legs: {}, status: 'off', msg: '' }; // status: off | ok | error
@@ -688,8 +690,9 @@
 
     async function rmvGet(service, params) {
       const q = new URLSearchParams({ ...params, format: 'json', accessId: cfg.rmvKey }).toString();
-      const bases = [RMV_BASE];
-      if (cfg.proxyUrl) bases.push(cfg.proxyUrl.replace(/\/?$/, '/'));
+      // RMV ne šalje CORS zaglavlje, pa pregledač blokira direktan poziv -> prvo proxy (Cloudflare Worker), pa direktno.
+      const proxy = cfg.proxyUrl || RMV_PROXY;
+      const bases = proxy ? [proxy.replace(/\/?$/, '/'), RMV_BASE] : [RMV_BASE];
       let lastErr;
       for (const base of bases) {
         try {

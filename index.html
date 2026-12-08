@@ -84,6 +84,18 @@
     .late { color: var(--warn); font-weight: 800; font-size: 11.5px; margin-left: 3px; }
     .ontime { color: var(--ok); font-weight: 800; font-size: 11px; margin-left: 3px; }
     .live-tag { color: var(--ok); font-weight: 700; }
+    .opts { padding: 6px; display: grid; gap: 6px; }
+    .opt { padding: 10px; border-radius: 12px; border: 1px solid transparent; }
+    .opt + .opt { border-top-color: var(--line); }
+    .opt.best { background: rgba(56,189,248,.08); border-color: rgba(56,189,248,.6); }
+    .opt-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .pill.mini { padding: 2px 6px; font-size: 11px; min-width: 30px; }
+    .opt-go { font-size: 11.5px; font-weight: 700; color: var(--accent); margin-left: 4px; }
+    .opt-home { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .opt-home b { color: var(--text); font-size: 15px; }
+    .opt-home small { color: var(--warn); font-weight: 700; }
+    .opt.best .opt-home b { color: var(--accent); }
+    .opt-body { margin-top: 6px; font-size: 12.5px; line-height: 1.5; color: #cbd5e1; }
     .live-tag::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); margin-right: 5px; vertical-align: 1px; }
     .icon-btn {
       width: 36px; height: 36px; display: grid; place-items: center;
@@ -373,6 +385,7 @@
       <div class="grid2">
         <div class="field"><label>Auto do P+R</label><input id="carToPR" type="number" inputmode="numeric" /></div>
         <div class="field"><label>Hod W.-Brandt-Pl. → posao</label><input id="walkWbpWork" type="number" inputmode="numeric" /></div>
+        <div class="field"><label>Hod posao → Hbf (U4/U5)</label><input id="walkHbf" type="number" inputmode="numeric" /></div>
         <div class="field"><label>Vožnja U2 N.-Eschbach → WBP</label><input id="u2Ride" type="number" inputmode="numeric" /></div>
         <div class="field"><label>Vožnja busom do N.-Eschbach</label><input id="busRide" type="number" inputmode="numeric" /></div>
         <div class="field"><label>Linija busa (oznaka)</label><input id="busLine" placeholder="Bus" /></div>
@@ -400,11 +413,11 @@
     const DEFAULTS = {
       homeName: 'Kuća', homeStop: '', homeAddr: '',
       workName: 'Posao', workStop: '', workAddr: '',
-      carToPR: 11, walkWbpWork: 9, u2Ride: 22, busRide: 10,
+      carToPR: 11, walkWbpWork: 9, u2Ride: 22, busRide: 10, walkHbf: 7,
       busLine: 'Bus', tramLine: 'Tram',
       rmvKey: '', proxyUrl: ''
     };
-    const NUMERIC = ['carToPR', 'walkWbpWork', 'u2Ride', 'busRide'];
+    const NUMERIC = ['carToPR', 'walkWbpWork', 'u2Ride', 'busRide', 'walkHbf'];
     const KEY = 'uors_settings_v2';
 
     function loadSettings() {
@@ -617,7 +630,8 @@
         const arrHome = arrNE + 1 + cfg.carToPR;
         legs += leg('U2', 'pill-u', `${tLabel(u2)} Willy-Brandt-Platz${u2.track ? ' (peron ' + esc(u2.track) + ')' : ''} → <b>${fmtTime(arrNE)}</b> Nieder-Eschbach`);
         legs += leg('Auto', 'pill-car', `1′ do auta + ${cfg.carToPR}′ vožnje · ${home} u <b>${fmtTime(arrHome)}</b>`);
-        html += `<div class="section-title">Povratak · ${weekend ? 'vikend' : 'radni dan'}</div>`;
+        html += renderDepartOptions(now);
+        html += `<div class="section-title">Povratak · ${weekend ? 'vikend' : 'radni dan'}${liveEnabled() ? ' · samo tramvaj do WBP' : ''}</div>`;
         html += card({
           best: true, title: ic('metro') + 'U2 → P+R Nieder-Eschbach → auto', sub: subTxt(u2.live),
           total: arrHome - now, arrive: arrHome, legs,
@@ -650,7 +664,9 @@
       u2N:   () => ['Frankfurt (Main) Willy-Brandt-Platz', 'Frankfurt (Main) Nieder-Eschbach'],
       tramW: () => cfg.workStop ? ['Frankfurt (Main) Willy-Brandt-Platz', ffm(cfg.workStop)] : null,
       tramH: () => cfg.workStop ? [ffm(cfg.workStop), 'Frankfurt (Main) Willy-Brandt-Platz'] : null,
-      bus:   () => cfg.homeStop ? [cfg.homeStop, 'Frankfurt (Main) Nieder-Eschbach'] : null
+      bus:   () => cfg.homeStop ? [cfg.homeStop, 'Frankfurt (Main) Nieder-Eschbach'] : null,
+      optTram: () => cfg.workStop ? [ffm(cfg.workStop), 'Frankfurt (Main) Nieder-Eschbach'] : null,
+      optU:  () => ['Frankfurt (Main) Hauptbahnhof', 'Frankfurt (Main) Nieder-Eschbach']
     };
     const ffm = n => /frankfurt/i.test(n) ? n : 'Frankfurt (Main) ' + n;
     const liveEnabled = () => !!cfg.rmvKey && $('dayType').value === 'auto';
@@ -722,11 +738,11 @@
 
     let liveBusy = false;
     // Od kog minuta tražiti polaske za svaki deo puta (tramvaj na posao kreće tek posle U2).
-    const LEG_OFFSET = { tramW: 25, u2N: 3 };
+    const LEG_OFFSET = { tramW: 25, u2N: 3, get optU() { return cfg.walkHbf; } };
     function neededLegs() {
       if (state.shortcut === 'toWork') return ['u2S', 'tramW', 'bus'];
       if (state.shortcut === 'prOnly') return ['u2S', 'tramW'];
-      if (state.shortcut === 'toHome') return ['tramH', 'u2N'];
+      if (state.shortcut === 'toHome') return ['tramH', 'u2N', 'optTram', 'optU'];
       return [];
     }
     async function ensureLive(fromMin) {
@@ -739,7 +755,7 @@
       if (!stale.length) return;
       liveBusy = true;
       try {
-        await Promise.all(stale.map(k => fetchLeg(k, fromMin + (LEG_OFFSET[k] || 0))));
+        await Promise.all(stale.map(k => (k.startsWith('opt') ? fetchOpt : fetchLeg)(k, fromMin + (LEG_OFFSET[k] || 0))));
         live.status = 'ok'; live.msg = '';
       } catch (e) {
         live.status = 'error'; live.msg = e.message || 'Mreža';
@@ -773,6 +789,74 @@
         if (p.skipped) s += `<span class="late"> (otkazan ${p.skipped})</span>`;
       }
       return s;
+    }
+
+    // ---------- Odlazak sa posla: uživo poređenje kako stići na U2 (tramvaj vs U4/U5) ----------
+    const lineOf = lg => { const p = arr1(lg.Product)[0] || {}; return String(p.line || p.name || lg.name || '').replace(/^(U-Bahn|Tram|Straßenbahn|Bus|S-Bahn)\s*/i, '').trim(); };
+    const catOf = lg => { const p = arr1(lg.Product)[0] || {}; const c = (p.catOutL || p.catOut || lg.name || '').toLowerCase(); const l = lineOf(lg);
+      return /^u\d/i.test(l) || c.includes('u-bahn') ? 'u' : /^s\d/i.test(l) || c.includes('s-bahn') ? 's' : c.includes('tram') || c.includes('straßenbahn') ? 'tram' : c.includes('bus') ? 'bus' : 'u'; };
+    const tramNo = () => /^\d+$/.test(String(cfg.tramLine).trim()) ? String(cfg.tramLine).trim() : '12';
+
+    async function fetchOpt(key, fromMin) {
+      const pair = LEG_DEFS[key]();
+      if (!pair) return;
+      const [o, d] = await Promise.all(pair.map(stopId));
+      const now = new Date();
+      const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const j = await rmvGet('trip', { originId: o.id, destId: d.id, date, time: fmtTime(fromMin), maxChange: 2, numF: 6, numB: 0 });
+      const trips = [];
+      for (const t of arr1(j.Trip)) {
+        const legs = arr1(t.LegList && t.LegList.Leg);
+        const jny = legs.filter(l => l.type === 'JNY');
+        if (!jny.length) continue;
+        const u2 = jny.find(l => /^U2$/i.test(lineOf(l)));
+        const first = jny[0], last = jny[jny.length - 1];
+        const T = (pt, rt) => hhmmToMin(rt ? (pt.rtTime || pt.time) : pt.time, rt ? (pt.rtDate || pt.date) : pt.date);
+        const parts = jny.map(l => ({
+          line: lineOf(l), cat: catOf(l), from: l.Origin.name, to: l.Destination.name,
+          dep: T(l.Origin, true), delay: T(l.Origin, true) - T(l.Origin, false), rt: !!l.Origin.rtTime,
+          arr: T(l.Destination, true), track: l.Origin.rtTrack || l.Origin.track || '',
+          cancelled: !!(l.cancelled || l.Origin.cancelled || l.Destination.cancelled)
+        }));
+        trips.push({
+          parts, firstLine: parts[0].line, dep: parts[0].dep, arr: T(last.Destination, true),
+          hasU2: !!u2, cancelled: parts.some(p => p.cancelled)
+        });
+      }
+      live.legs[key] = { at: Date.now(), from: fromMin, trips };
+    }
+
+    function renderDepartOptions(now) {
+      if (!liveEnabled()) return '';
+      if (!cfg.workStop) return `<div class="section-title">Do U2 · uživo</div><div class="card"><p class="empty">Upiši „Stanicu tramvaja kod posla“ u Podešavanja da bih poredio tramvaj ${tramNo()} i U4/U5 do U2.</p></div>`;
+      const tn = tramNo();
+      const tram = (live.legs.optTram || { trips: [] }).trips.filter(t => t.hasU2 && t.parts[0].cat === 'tram');
+      const u45 = (live.legs.optU || { trips: [] }).trips.filter(t => t.hasU2 && /^U[45]$/i.test(t.firstLine));
+      const leave = (t, walk) => t.dep - walk;
+      const rows = [
+        ...tram.filter(t => !t.cancelled && leave(t, 1) >= now).slice(0, 2).map(t => ({ t, kind: 'tram', walk: 1, label: 'Tram ' + t.firstLine })),
+        ...u45.filter(t => !t.cancelled && leave(t, cfg.walkHbf) >= now).slice(0, 2).map(t => ({ t, kind: 'u', walk: cfg.walkHbf, label: 'Peške + ' + t.firstLine }))
+      ];
+      const loading = !live.legs.optTram || !live.legs.optU;
+      if (!rows.length) return `<div class="section-title">Do U2 · uživo</div><div class="card"><p class="empty">${loading ? 'Učitavam RMV polaske…' : `RMV trenutno ne daje vezu tramvajem ${tn} ili U4/U5 do U2.`}</p></div>`;
+      rows.forEach(r => r.home = r.t.arr + 1 + cfg.carToPR);
+      rows.sort((a, b) => a.home - b.home || a.t.dep - b.t.dep);
+      const bestHome = rows[0].home;
+      const html = rows.map((r, i) => {
+        const t = r.t, u2 = t.parts.find(p => /^U2$/i.test(p.line));
+        const before = t.parts[t.parts.indexOf(u2) - 1];
+        const wait = before ? u2.dep - before.arr : 0;
+        const go = leave(t, r.walk) - now;
+        const pills = t.parts.map(p => `<span class="pill pill-${p.cat === 'tram' ? 'tram' : p.cat === 'bus' ? 'bus' : p.cat === 's' ? 's' : 'u'} mini">${esc(p.line)}</span>`).join('');
+        const d = p => p.delay > 0 ? `<span class="late">+${p.delay}</span>` : (p.rt ? '<span class="ontime">✓</span>' : '');
+        return `<div class="opt${i === 0 ? ' best' : ''}">
+          <div class="opt-head">${pills}<span class="opt-go">${go <= 0 ? 'kreni sada' : 'kreni za ' + go + ' min'}</span><span class="opt-home">kući <b>${fmtTime(r.home)}</b>${i ? ` <small>+${r.home - bestHome}</small>` : ''}</span></div>
+          <div class="opt-body">${r.kind === 'u' ? `${r.walk}′ peške do Hbf · ` : ''}<b>${fmtTime(t.dep)}</b>${d(t.parts[0])} ${esc(t.parts[0].from.replace(/^Frankfurt \(Main\) /, ''))}
+            → U2 <b>${fmtTime(u2.dep)}</b>${d(u2)} sa ${esc(u2.from.replace(/^Frankfurt \(Main\) /, ''))}${u2.track ? ' (peron ' + esc(u2.track) + ')' : ''}${before ? ` · presedanje ${wait} min` : ''}
+            → Nieder-Eschbach <b>${fmtTime(t.arr)}</b></div>
+        </div>`;
+      }).join('');
+      return `<div class="section-title">Do U2 · uživo · tram ${tn} ili U4/U5</div><div class="card opts">${html}</div>`;
     }
 
     // ---------- mapa (GeoJSON -> SVG, sve lokalno, bez mape sa interneta) ----------

@@ -677,7 +677,7 @@
     // Ključ: Marko je 8.12.2026 tražio da bude u kodu (repo je javan, pa ga svako može videti; RMV ga može ukinuti/zameniti).
     // Ključ upisan u Podešavanja ima prednost. Bez interneta -> procena po taktu.
     const RMV_BASE = 'https://www.rmv.de/hapi/';
-    const RMV_PROXY = ''; // adresa Markovog Cloudflare Workera (uors-rmv-worker.js), kad je napravi
+    const RMV_PROXY = 'https://uors.marko1003.workers.dev/'; // Markov Cloudflare Worker (uors-rmv-worker.js)
     const STOP_CACHE_KEY = 'uors_rmv_stops2';
     function cachedStop(name) { try { return JSON.parse(localStorage.getItem(STOP_CACHE_KEY) || '{}')[name] || null; } catch (e) { return null; } }
     const live = { legs: {}, status: 'off', msg: '' }; // status: off | ok | error

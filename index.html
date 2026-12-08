@@ -369,7 +369,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.7.2</b> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.7.3</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -1002,6 +1002,7 @@
     }
 
     function applyProfileUI() {
+      $('profVer').textContent = profiles && profiles.ver ? ' · profili v' + profiles.ver : '';
       const bar = $('profileBar');
       if (!profiles || !profiles.list.length) { bar.style.display = 'none'; return; }
       bar.style.display = '';

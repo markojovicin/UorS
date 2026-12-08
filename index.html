@@ -79,6 +79,12 @@
     }
     .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
     .chip.live .dot { background: var(--ok); }
+    .chip.live { color: #bbf7d0; border-color: rgba(34,197,94,.45); }
+    .chip.err .dot { background: #ef4444; }
+    .late { color: var(--warn); font-weight: 800; font-size: 11.5px; margin-left: 3px; }
+    .ontime { color: var(--ok); font-weight: 800; font-size: 11px; margin-left: 3px; }
+    .live-tag { color: var(--ok); font-weight: 700; }
+    .live-tag::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); margin-right: 5px; vertical-align: 1px; }
     .icon-btn {
       width: 36px; height: 36px; display: grid; place-items: center;
       background: var(--surface); border: 1px solid var(--line); border-radius: 11px;
@@ -324,7 +330,7 @@
       </div>
     </div>
 
-    <div class="notice"><svg class="i"><use href="#i-alert"/></svg><span>Vremena su <b>procena po taktu</b> (npr. U2 na 15 min u špicu), ne pravi red vožnje. Za tačan polazak dodirni <b>„Proveri uživo“</b> na kartici. Pravi RMV podaci stižu kada se poveže API ključ.</span></div>
+    <div class="notice" id="liveNotice"><svg class="i"><use href="#i-alert"/></svg><span id="liveNoticeText">Vremena su <b>procena po taktu</b>. Za prava RMV vremena i kašnjenja upiši RMV ključ u Podešavanja (radi za danas). Bez interneta ostaje procena.</span></div>
 
     <div class="map">
       <svg id="routeMap" viewBox="0 0 400 340" role="img" aria-label="Mapa rute: Ober-Erlenbach, P+R Nieder-Eschbach, U2, Willy-Brandt-Platz"></svg>
@@ -352,7 +358,7 @@
       <div class="group-title">Mesta</div>
       <div class="grid2">
         <div class="field"><label>Naziv početka</label><input id="homeName" placeholder="Kuća" /></div>
-        <div class="field"><label>Stanica busa kod kuće</label><input id="homeStop" placeholder="npr. ime stanice" /></div>
+        <div class="field"><label>Stanica busa kod kuće</label><input id="homeStop" placeholder="naziv kao u RMV aplikaciji" /></div>
       </div>
       <div class="field"><label>Kućna adresa (za „Proveri uživo“)</label><input id="homeAddr" placeholder="Ulica i broj, mesto" autocomplete="street-address" /></div>
       <div class="grid2">
@@ -375,9 +381,10 @@
     </div>
 
     <div class="group">
-      <div class="group-title">RMV uživo (kasnije)</div>
-      <div class="field"><label>RMV HAFAS API ključ (accessId)</label><input id="rmvKey" placeholder="Nalepi kada stigne mejl" autocomplete="off" /></div>
-      <div class="field"><label>Proxy / webhook URL (opciono)</label><input id="proxyUrl" placeholder="https://…" autocomplete="off" /></div>
+      <div class="group-title">RMV uživo</div>
+      <p class="lead" style="margin:0">Ključ ostaje samo na ovom uređaju i šalje se jedino RMV-u. Za tramvaj i bus upiši tačan naziv stanice kao u RMV aplikaciji.</p>
+      <div class="field"><label>RMV HAFAS API ključ (accessId)</label><input id="rmvKey" placeholder="Nalepi ključ iz RMV mejla" autocomplete="off" /></div>
+      <div class="field"><label>Proxy umesto rmv.de/hapi/ (samo ako direktno ne radi)</label><input id="proxyUrl" placeholder="https://…" autocomplete="off" /></div>
     </div>
 
     <div class="sheet-actions">
@@ -492,27 +499,39 @@
       renderRoutes();
     }
     function liveInfo() {
-      toast(cfg.rmvKey ? 'Ključ je sačuvan. Live povezivanje sa RMV još nije uključeno.' : 'Live RMV čeka API ključ. Do tada: procena + „Proveri uživo“.');
+      if (!cfg.rmvKey) { toast('Za živa vremena upiši RMV ključ u Podešavanja.'); openSettings(); return; }
+      if ($('dayType').value !== 'auto') { toast('Uživo radi samo za danas. Do tada: procena po taktu.'); return; }
+      if (live.status === 'error') toast('RMV: ' + live.msg + '. Prikazujem procenu.');
+      else if (live.status === 'ok') toast('Uživo iz RMV-a, osvežava se svakog minuta.');
+      else toast('Učitavam RMV…');
+      Object.values(live.legs).forEach(c => c.at = 0); renderRoutes();
     }
     function refreshChrome() {
       if ($('lblHome')) $('lblHome').textContent = cfg.homeName || 'Kuća';
       if ($('lblWork')) $('lblWork').textContent = cfg.workName || 'Posao';
       $('setupBanner').classList.toggle('show', !cfg.homeAddr || !cfg.workAddr);
-      $('liveText').textContent = cfg.rmvKey ? 'Ključ ✓' : 'Procena';
-      $('liveChip').classList.toggle('live', !!cfg.rmvKey);
+      const isLive = liveEnabled() && live.status === 'ok';
+      $('liveText').textContent = !cfg.rmvKey ? 'Procena' : isLive ? 'Uživo' : live.status === 'error' ? 'RMV greška' : 'RMV…';
+      $('liveChip').classList.toggle('live', isLive);
+      $('liveChip').classList.toggle('err', !!cfg.rmvKey && live.status === 'error');
+      $('liveNotice').style.display = isLive ? 'none' : '';
+      $('liveNoticeText').innerHTML = !cfg.rmvKey
+        ? 'Vremena su <b>procena po taktu</b>. Za prava RMV vremena i kašnjenja upiši RMV ključ u Podešavanja (radi za danas). Bez interneta ostaje procena.'
+        : $('dayType').value !== 'auto' ? 'Za izabrani dan su vremena <b>procena po taktu</b>. RMV uživo radi za danas.'
+        : live.status === 'error' ? `RMV trenutno ne odgovara (${esc(live.msg)}). Prikazujem <b>procenu po taktu</b>.`
+        : 'Učitavam RMV polaske…';
     }
 
     function lastMile(fromWbpMin) {
       // WBP -> posao
       const work = esc(cfg.workName || 'Posao');
       if (state.winterMode) {
-        const dep = nextFrequent(fromWbpMin + 2, 7);
-        const arr = dep + 4;
+        const t = pick('tramW', fromWbpMin + 2, a => ({ dep: nextFrequent(a, 7), ride: 4 }));
         const stop = cfg.workStop ? esc(cfg.workStop) : 'stanica kod posla';
-        return { end: arr, html: leg(cfg.tramLine || 'Tram', 'pill-tram', `<b>${fmtTime(dep)}</b> Willy-Brandt-Platz → ${stop} · ${work} u <b>${fmtTime(arr)}</b>`) };
+        return { end: t.arr, live: t.live, html: leg(t.live && t.line ? t.line : (cfg.tramLine || 'Tram'), 'pill-tram', `${tLabel(t)} Willy-Brandt-Platz → ${stop} · ${work} u <b>${fmtTime(t.arr)}</b>`) };
       }
       const arr = fromWbpMin + cfg.walkWbpWork;
-      return { end: arr, html: leg('Peške', 'pill-walk', `<b>${cfg.walkWbpWork} min</b> brzog hoda · ${work} u <b>${fmtTime(arr)}</b>`) };
+      return { end: arr, live: false, html: leg('Peške', 'pill-walk', `<b>${cfg.walkWbpWork} min</b> brzog hoda · ${work} u <b>${fmtTime(arr)}</b>`) };
     }
 
     function card({ best, title, sub, total, arrive, legs, hint, actions }) {
@@ -531,8 +550,10 @@
         </article>`;
     }
 
-    function renderRoutes() {
+    function renderRoutes(fromLive) {
       const now = getSelectedMinutes();
+      refreshChrome();
+      const subTxt = isLive => isLive ? '<span class="live-tag">Uživo · RMV</span>' : 'Procena po taktu';
       const weekend = isWeekendSelected();
       const home = esc(cfg.homeName || 'Kuća');
       const work = esc(cfg.workName || 'Posao');
@@ -541,63 +562,64 @@
       if (state.shortcut === 'toWork' || state.shortcut === 'prOnly') {
         // P+R Nieder-Eschbach + U2
         const toPlatform = state.onPlatform || state.shortcut === 'prOnly' ? 0 : cfg.carToPR + 1;
-        const u2Dep = nextDeparture(now + toPlatform, 6, weekend);
-        const u2Arr = u2Dep + cfg.u2Ride;
-        const lm = lastMile(u2Arr);
+        const u2a = pick('u2S', now + toPlatform, a => ({ dep: nextDeparture(a, 6, weekend), ride: cfg.u2Ride }));
+        const lm = lastMile(u2a.arr);
         let legs = '';
         if (state.shortcut === 'prOnly' || state.onPlatform) legs += leg('U', 'pill-u', `Na peronu Nieder-Eschbach`);
         else legs += leg('Auto', 'pill-car', `<b>${fmtTime(now)}</b> ${home} → P+R Nieder-Eschbach (${cfg.carToPR}′ + 1′ do perona)`);
-        legs += leg('U2', 'pill-u', `<b>${fmtTime(u2Dep)}</b> Nieder-Eschbach → <b>${fmtTime(u2Arr)}</b> Willy-Brandt-Platz`);
+        legs += leg('U2', 'pill-u', `${tLabel(u2a)} Nieder-Eschbach${u2a.track ? ' (peron ' + esc(u2a.track) + ')' : ''} → <b>${fmtTime(u2a.arr)}</b> Willy-Brandt-Platz`);
         legs += lm.html;
 
         html += `<div class="section-title">${state.shortcut === 'prOnly' ? 'Od P+R Nieder-Eschbach' : 'Na posao'} · ${weekend ? 'vikend' : 'radni dan'}</div>`;
-        html += card({
-          best: true,
+        const cards = [];
+        cards.push({ end: lm.end, html: (best) => card({
+          best,
           title: state.shortcut === 'prOnly' ? 'U2 od Nieder-Eschbacha' : ic('car') + 'P+R Nieder-Eschbach + U2',
-          sub: 'Procena po taktu',
+          sub: subTxt(u2a.live),
           total: lm.end - now, arrive: lm.end, legs,
           actions: checkBtn(state.shortcut === 'prOnly' ? PR_QUERY : homeQuery(), workQuery())
-        });
+        }) });
 
         if (state.shortcut === 'toWork') {
           const walk = state.onPlatform ? 0 : 2;
-          const busDep = nextDeparture(now + walk, 12, weekend);
-          const busArr = busDep + cfg.busRide;
-          const u2Dep2 = nextDeparture(busArr + 2, 6, weekend);
-          const u2Arr2 = u2Dep2 + cfg.u2Ride;
-          const lm2 = lastMile(u2Arr2);
+          const bus = pick('bus', now + walk, a => ({ dep: nextDeparture(a, 12, weekend), ride: cfg.busRide }));
+          const u2b = pick('u2S', bus.arr + 2, a => ({ dep: nextDeparture(a, 6, weekend), ride: cfg.u2Ride }));
+          const lm2 = lastMile(u2b.arr);
           const stop = cfg.homeStop ? esc(cfg.homeStop) : 'stanica kod kuće';
           const legs2 =
-            leg(cfg.busLine || 'Bus', 'pill-bus', `<b>${fmtTime(busDep)}</b> ${stop} → <b>${fmtTime(busArr)}</b> Nieder-Eschbach`) +
-            leg('U2', 'pill-u', `<b>${fmtTime(u2Dep2)}</b> Nieder-Eschbach → <b>${fmtTime(u2Arr2)}</b> Willy-Brandt-Platz`) +
+            leg(bus.live && bus.line ? bus.line : (cfg.busLine || 'Bus'), 'pill-bus', `${tLabel(bus)} ${stop} → <b>${fmtTime(bus.arr)}</b> Nieder-Eschbach`) +
+            leg('U2', 'pill-u', `${tLabel(u2b)} Nieder-Eschbach → <b>${fmtTime(u2b.arr)}</b> Willy-Brandt-Platz`) +
             lm2.html;
-          html += card({
-            best: false, title: ic('bus') + 'Bez auta: bus + U2', sub: 'Procena po taktu',
+          cards.push({ end: lm2.end, html: (best) => card({
+            best, title: ic('bus') + 'Bez auta: bus + U2', sub: subTxt(u2b.live || bus.live),
             total: lm2.end - now, arrive: lm2.end, legs: legs2,
             actions: checkBtn(homeQuery(), workQuery())
-          });
+          }) });
         }
+        // Preporuka = auto+U2, osim ako bus stiže ranije za više od 5 min.
+        const bestIdx = cards.length > 1 && cards[1].end + 5 < cards[0].end ? 1 : 0;
+        html += cards[bestIdx].html(true) + cards.filter((_, i) => i !== bestIdx).map(c => c.html(false)).join('');
       } else if (state.shortcut === 'toHome') {
         let atWbp = now, legs = '';
         if (state.onPlatform) {
           legs += leg('U', 'pill-u', 'Na peronu Willy-Brandt-Platz');
         } else if (state.winterMode) {
-          const dep = nextFrequent(now + 2, 7);
-          atWbp = dep + 4;
+          const t = pick('tramH', now + 2, a => ({ dep: nextFrequent(a, 7), ride: 4 }));
+          atWbp = t.arr;
           const stop = cfg.workStop ? esc(cfg.workStop) : 'stanica kod posla';
-          legs += leg(cfg.tramLine || 'Tram', 'pill-tram', `<b>${fmtTime(dep)}</b> ${stop} → <b>${fmtTime(atWbp)}</b> Willy-Brandt-Platz`);
+          legs += leg(t.live && t.line ? t.line : (cfg.tramLine || 'Tram'), 'pill-tram', `${tLabel(t)} ${stop} → <b>${fmtTime(atWbp)}</b> Willy-Brandt-Platz`);
         } else {
           atWbp = now + cfg.walkWbpWork;
           legs += leg('Peške', 'pill-walk', `<b>${cfg.walkWbpWork} min</b> do Willy-Brandt-Platza (<b>${fmtTime(atWbp)}</b>)`);
         }
-        const u2 = nextDeparture(atWbp + 1, 8, weekend);
-        const arrNE = u2 + cfg.u2Ride;
+        const u2 = pick('u2N', atWbp + 1, a => ({ dep: nextDeparture(a, 8, weekend), ride: cfg.u2Ride }));
+        const arrNE = u2.arr;
         const arrHome = arrNE + 1 + cfg.carToPR;
-        legs += leg('U2', 'pill-u', `<b>${fmtTime(u2)}</b> Willy-Brandt-Platz → <b>${fmtTime(arrNE)}</b> Nieder-Eschbach`);
+        legs += leg('U2', 'pill-u', `${tLabel(u2)} Willy-Brandt-Platz${u2.track ? ' (peron ' + esc(u2.track) + ')' : ''} → <b>${fmtTime(arrNE)}</b> Nieder-Eschbach`);
         legs += leg('Auto', 'pill-car', `1′ do auta + ${cfg.carToPR}′ vožnje · ${home} u <b>${fmtTime(arrHome)}</b>`);
         html += `<div class="section-title">Povratak · ${weekend ? 'vikend' : 'radni dan'}</div>`;
         html += card({
-          best: true, title: ic('metro') + 'U2 → P+R Nieder-Eschbach → auto', sub: 'Procena po taktu',
+          best: true, title: ic('metro') + 'U2 → P+R Nieder-Eschbach → auto', sub: subTxt(u2.live),
           total: arrHome - now, arrive: arrHome, legs,
           hint: state.winterMode ? ic('bulb') + 'Po hladnoći: kratko peške do Hauptbahnhofa, pa U4/U5 jednu stanicu do Willy-Brandt-Platza, sve ispod zemlje.' : '',
           actions: checkBtn(workQuery(), PR_QUERY, 'Proveri do P+R') + checkBtn(workQuery(), homeQuery(), 'Do kuće')
@@ -615,6 +637,142 @@
           </article>`;
       }
       $('results').innerHTML = html;
+      if (!fromLive) ensureLive(now);
+    }
+
+    // ---------- RMV uživo (HAFAS ReST, ključ samo iz podešavanja na ovom uređaju) ----------
+    // Ključ NIKAD nije u kodu: čita se iz localStorage (cfg.rmvKey). Bez ključa ili interneta -> procena po taktu.
+    const RMV_BASE = 'https://www.rmv.de/hapi/';
+    const STOP_CACHE_KEY = 'uors_rmv_stops';
+    const live = { legs: {}, status: 'off', msg: '' }; // status: off | ok | error
+    const LEG_DEFS = {
+      u2S:   () => ['Frankfurt (Main) Nieder-Eschbach', 'Frankfurt (Main) Willy-Brandt-Platz'],
+      u2N:   () => ['Frankfurt (Main) Willy-Brandt-Platz', 'Frankfurt (Main) Nieder-Eschbach'],
+      tramW: () => cfg.workStop ? ['Frankfurt (Main) Willy-Brandt-Platz', ffm(cfg.workStop)] : null,
+      tramH: () => cfg.workStop ? [ffm(cfg.workStop), 'Frankfurt (Main) Willy-Brandt-Platz'] : null,
+      bus:   () => cfg.homeStop ? [cfg.homeStop, 'Frankfurt (Main) Nieder-Eschbach'] : null
+    };
+    const ffm = n => /frankfurt/i.test(n) ? n : 'Frankfurt (Main) ' + n;
+    const liveEnabled = () => !!cfg.rmvKey && $('dayType').value === 'auto';
+    const arr1 = x => Array.isArray(x) ? x : (x ? [x] : []);
+
+    async function rmvGet(service, params) {
+      const q = new URLSearchParams({ ...params, format: 'json', accessId: cfg.rmvKey }).toString();
+      const bases = [RMV_BASE];
+      if (cfg.proxyUrl) bases.push(cfg.proxyUrl.replace(/\/?$/, '/'));
+      let lastErr;
+      for (const base of bases) {
+        try {
+          const r = await fetch(base + service + '?' + q, { cache: 'no-store' });
+          if (r.status === 401 || r.status === 403) throw Object.assign(new Error('Ključ nije prihvaćen (' + r.status + ')'), { fatal: true });
+          if (!r.ok) throw new Error('RMV ' + r.status);
+          const j = await r.json();
+          if (j.errorCode) throw Object.assign(new Error(j.errorText || j.errorCode), { fatal: /KEY|AUTH|ACCESS/i.test(j.errorCode) });
+          return j;
+        } catch (e) { lastErr = e; if (e.fatal) break; }
+      }
+      throw lastErr;
+    }
+
+    const stopReq = {};
+    function stopId(name) { return stopReq[name] || (stopReq[name] = stopIdFetch(name).catch(e => { delete stopReq[name]; throw e; })); }
+    async function stopIdFetch(name) {
+      let cache = {};
+      try { cache = JSON.parse(localStorage.getItem(STOP_CACHE_KEY) || '{}'); } catch (e) {}
+      if (cache[name]) return cache[name];
+      const j = await rmvGet('location.name', { input: name, type: 'S', maxNo: 1 });
+      const s = arr1(j.stopLocationOrCoordLocation).map(x => x.StopLocation).find(Boolean);
+      if (!s) throw new Error('Stanica nije nađena: ' + name);
+      cache[name] = { id: s.id, name: s.name };
+      localStorage.setItem(STOP_CACHE_KEY, JSON.stringify(cache));
+      return cache[name];
+    }
+
+    function hhmmToMin(time, date) {
+      if (!time) return null;
+      const [h, m] = time.split(':').map(Number);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const d = date ? new Date(date + 'T00:00:00') : today;
+      return Math.round((d - today) / 86400000) * 1440 + h * 60 + m;
+    }
+
+    async function fetchLeg(key, fromMin) {
+      const pair = LEG_DEFS[key]();
+      if (!pair) return;
+      const [o, d] = await Promise.all(pair.map(stopId));
+      const now = new Date();
+      const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const j = await rmvGet('trip', { originId: o.id, destId: d.id, date, time: fmtTime(fromMin), maxChange: 0, numF: 6, numB: 0 });
+      const trips = [];
+      for (const t of arr1(j.Trip)) {
+        const lg = arr1(t.LegList && t.LegList.Leg).find(l => l.type === 'JNY');
+        if (!lg) continue;
+        const depPlan = hhmmToMin(lg.Origin.time, lg.Origin.date);
+        const dep = hhmmToMin(lg.Origin.rtTime || lg.Origin.time, lg.Origin.rtDate || lg.Origin.date);
+        const arr = hhmmToMin(lg.Destination.rtTime || lg.Destination.time, lg.Destination.rtDate || lg.Destination.date);
+        const prod = arr1(lg.Product)[0] || {};
+        trips.push({
+          dep, arr, delay: dep - depPlan, rt: !!lg.Origin.rtTime,
+          cancelled: !!(lg.cancelled || lg.Origin.cancelled || lg.partCancelled),
+          line: (prod.line || prod.name || lg.name || '').trim(), track: lg.Origin.rtTrack || lg.Origin.track || ''
+        });
+      }
+      live.legs[key] = { at: Date.now(), from: fromMin, trips };
+    }
+
+    let liveBusy = false;
+    // Od kog minuta tražiti polaske za svaki deo puta (tramvaj na posao kreće tek posle U2).
+    const LEG_OFFSET = { tramW: 25, u2N: 3 };
+    function neededLegs() {
+      if (state.shortcut === 'toWork') return ['u2S', 'tramW', 'bus'];
+      if (state.shortcut === 'prOnly') return ['u2S', 'tramW'];
+      if (state.shortcut === 'toHome') return ['tramH', 'u2N'];
+      return [];
+    }
+    async function ensureLive(fromMin) {
+      if (!liveEnabled() || liveBusy) return;
+      const stale = neededLegs().filter(k => LEG_DEFS[k]() && (() => {
+        const c = live.legs[k];
+        const f = fromMin + (LEG_OFFSET[k] || 0);
+        return !c || Date.now() - c.at > 60000 || f < c.from || f > c.from + 20;
+      })());
+      if (!stale.length) return;
+      liveBusy = true;
+      try {
+        await Promise.all(stale.map(k => fetchLeg(k, fromMin + (LEG_OFFSET[k] || 0))));
+        live.status = 'ok'; live.msg = '';
+      } catch (e) {
+        live.status = 'error'; live.msg = e.message || 'Mreža';
+        stale.forEach(k => { if (!live.legs[k]) live.legs[k] = { at: Date.now(), from: fromMin, trips: [], err: true }; else live.legs[k].at = Date.now(); });
+      } finally {
+        liveBusy = false;
+        refreshChrome();
+        renderRoutes(true);
+        setTimeout(() => ensureLive(getSelectedMinutes()), 0); // ako se prečica promenila u međuvremenu
+      }
+    }
+
+    // Prvi polazak >= afterMin: uživo ako postoji, inače procena (fallback daje {dep, ride}).
+    function pick(key, afterMin, fallback) {
+      const c = liveEnabled() && live.legs[key];
+      if (c && c.trips.length) {
+        const t = c.trips.find(x => !x.cancelled && x.dep >= afterMin);
+        if (t) {
+          const skipped = c.trips.filter(x => x.cancelled && x.dep >= afterMin && x.dep < t.dep).length;
+          return { ...t, live: true, skipped };
+        }
+      }
+      const f = fallback(afterMin);
+      return { dep: f.dep, arr: f.dep + f.ride, live: false };
+    }
+    function tLabel(p) {
+      let s = `<b>${fmtTime(p.dep)}</b>`;
+      if (p.live) {
+        if (p.delay > 0) s += `<span class="late">+${p.delay}</span>`;
+        else if (p.rt) s += `<span class="ontime">✓</span>`;
+        if (p.skipped) s += `<span class="late"> (otkazan ${p.skipped})</span>`;
+      }
+      return s;
     }
 
     // ---------- mapa (GeoJSON -> SVG, sve lokalno, bez mape sa interneta) ----------
@@ -814,12 +972,13 @@
       localStorage.setItem(KEY, JSON.stringify(s));
       ['uors_rmv_key', 'uors_proxy_url', 'uors_car_pr', 'uors_walk_wbp'].forEach(k => localStorage.removeItem(k));
       cfg = loadSettings();
+      live.legs = {}; live.status = 'off'; localStorage.removeItem(STOP_CACHE_KEY);
       closeSettings(); refreshChrome(); renderRoutes();
       toast('Sačuvano na ovom uređaju');
     }
     function wipeSettings() {
       if (!confirm('Obrisati adrese, ključ i vremena sa ovog uređaja?')) return;
-      [KEY, 'uors_rmv_key', 'uors_proxy_url', 'uors_car_pr', 'uors_walk_wbp'].forEach(k => localStorage.removeItem(k));
+      [KEY, STOP_CACHE_KEY, 'uors_rmv_key', 'uors_proxy_url', 'uors_car_pr', 'uors_walk_wbp'].forEach(k => localStorage.removeItem(k));
       cfg = loadSettings();
       closeSettings(); refreshChrome(); renderRoutes();
       toast('Obrisano');

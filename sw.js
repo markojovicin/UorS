@@ -1,5 +1,5 @@
 // UorS service worker: app radi offline. Povećaj VERSION pri svakoj izmeni fajlova.
-const VERSION = 'uors-v2.1.1';
+const VERSION = 'uors-v2.2.0';
 const ASSETS = [
   './',
   './index.html',

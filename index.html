@@ -369,7 +369,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.7.3</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.7.4</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -1087,6 +1087,7 @@
       };
       // Slobodna pretraga + po jedna za svaku omiljenu varijantu.
       const vias = (dest.via || []).slice(0, 3);
+      const varStat = {};
       await Promise.all([
         rmvGet('trip', base).then(j => arr1(j.Trip).forEach(t => push(parseTrip(t), null))),
         ...vias.map(async v => {
@@ -1095,7 +1096,7 @@
               // Varijanta sa tvojim pešačkim presedanjem (bus do jedne stanice, pa prečicom peške do druge):
               // deo 1 do početka/kraja putanje, hod po tvom tempu, deo 2 od/do stanice.
               const st = await stopId(v.walk.anchorStop);
-              const ll = walkPathLL(v.walk); if (!ll) return;
+              const ll = walkPathLL(v.walk); if (!ll) { varStat[v.label] = 'stanica „' + v.walk.anchorStop + '“ bez koordinata'; return; }
               const wMin = paceMin(pathKm(ll));
               const far = ll[0]; // kraj putanje dalje od stanice (tu staje bus)
               const toStation = gen.dir === 'to';
@@ -1103,27 +1104,32 @@
               if (!toStation) { delete q1.destCoordLat; delete q1.destCoordLong; }
               const j1 = await rmvGet('trip', { ...q1, numF: 4 });
               const first = arr1(j1.Trip).map(parseTrip).filter(x => x.parts.length);
-              if (!first.length) return;
+              if (!first.length) { varStat[v.label] = 'RMV nema vezu do početka prečice'; return; }
               const t2 = Math.min(...first.map(x => x.parts[x.parts.length - 1].arr)) + wMin;
               const q2 = toStation ? { ...base, originId: st.id, time: fmtTime(t2) } : { ...base, originCoordLat: far[1], originCoordLong: far[0], time: fmtTime(t2) };
               if (toStation) { delete q2.originCoordLat; delete q2.originCoordLong; }
               const second = arr1((await rmvGet('trip', { ...q2, numF: 6 })).Trip).map(parseTrip).filter(x => x.parts.length);
+              let nOk = 0;
               for (const x of first) {
                 const ready = x.parts[x.parts.length - 1].arr + x.post + wMin;
                 const y = second.find(z => z.parts[0].dep - z.pre >= ready);
                 if (!y) continue;
                 const p2 = y.parts.map((q, i) => i ? q : { ...q, walkBefore: Math.max(1, x.post + wMin + y.pre) });
+                nOk++;
                 push({ parts: [...x.parts, ...p2], pre: x.pre, post: y.post, geo: [...x.geo, { kind: 'shortcut', ll: toStation ? ll : [...ll].reverse() }, ...y.geo] }, v.label);
               }
+              varStat[v.label] = nOk ? 'ok' : 'nema nastavka posle prečice (' + second.length + ' polazaka)';
               return;
             }
             const q = { ...base };
             if (v.stop) q.viaId = (await stopId(v.stop)).id;
-            arr1((await rmvGet('trip', q)).Trip).forEach(t => push(parseTrip(t), v.label));
-          } catch (e) { /* varijanta nije dostupna, ostale ostaju */ }
+            const tt = arr1((await rmvGet('trip', q)).Trip);
+            tt.forEach(t => push(parseTrip(t), v.label));
+            varStat[v.label] = tt.length ? 'ok' : 'RMV nije našao vezu';
+          } catch (e) { varStat[v.label] = 'greška: ' + (e.message || e); }
         })
       ]);
-      live.legs[key] = { at: Date.now(), from: fromMin, trips, ctx: startCtx };
+      live.legs[key] = { at: Date.now(), from: fromMin, trips, ctx: startCtx, varStat };
     }
 
     function renderGeneric(now) {
@@ -1148,7 +1154,7 @@
       // ista veza iz više pretraga: zadrži jednu (sa nazivom varijante ako postoji)
       const seenG = new Set();
       for (let i = opts.length - 1; i >= 0; i--) { const k = opts[i].onlyWalk ? 'walk' : opts[i].parts.map(q => q.line + q.dep).join('|'); if (seenG.has(k)) { const keep = opts.find(o => o !== opts[i] && (o.onlyWalk ? 'walk' : o.parts.map(q => q.line + q.dep).join('|')) === k); if (keep && !keep.variant) keep.variant = opts[i].variant; opts.splice(i, 1); } else seenG.add(k); }
-      if (!opts.length) return head + `<div class="card"><p class="empty">Nema više veza u narednom periodu.</p>${gm}</div>`;
+      if (!opts.length) return head + `<div class="card"><p class="empty">Nema više veza u narednom periodu.</p><div class="opt-notes">${Object.entries(c.varStat || {}).map(([k, v]) => esc(k) + ': ' + esc(v)).join('<br>')}</div>${gm}</div>`;
       const fastest = opts[0];
       const calm = opts.filter(o => o !== fastest && o.home <= fastest.home + 8 && (o.changes === 0 || o.buffer >= 4) && (fastest.tight || o.changes < fastest.changes || o.buffer > fastest.buffer + 2 || o.leave > fastest.leave + 2))
         .sort((x, y) => x.changes - y.changes || x.home - y.home)[0];
@@ -1172,7 +1178,9 @@
           <div class="opt-body">${o.startWalk}′ peške · ${steps} → ${esc(b.label)}</div>
           <div class="opt-notes">${notes.join(' · ')}</div></div>`;
       }).join('');
-      return head + `<div class="card opts">${html}<div style="padding:0 6px 4px">${gm}</div></div>`;
+      const vs = c.varStat || {};
+      const missing = (dest.via || []).filter(v => !shown.some(o => o.variant === v.label)).map(v => `<div>${esc(v.label)}: <span class="warn">${esc(vs[v.label] && vs[v.label] !== 'ok' ? vs[v.label] : 'nema polaska u narednih ~1,5 h')}</span></div>`).join('');
+      return head + `<div class="card opts">${html}${missing ? `<div class="opt-notes" style="padding:6px 10px">${missing}</div>` : ''}<div style="padding:0 6px 4px">${gm}</div></div>`;
     }
 
     // Mapa profila: okvir oko kuće, ciljeva i pešačkih ruta.

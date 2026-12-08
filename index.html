@@ -1043,11 +1043,17 @@
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
       const now = new Date();
       const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-      const j = await rmvGet('trip', { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 6, numB: 0, maxChange: 3 });
+      const base = { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 5, numB: 0, maxChange: 3 };
+      // Slobodna pretraga + po jedna za svaku omiljenu varijantu (preko određene stanice, npr. Ober-Eschbach ili Bad Homburg Bf).
+      const vias = (dest.via || []).slice(0, 3);
+      const results = await Promise.all([
+        rmvGet('trip', base).then(j => ({ j, v: null })),
+        ...vias.map(v => stopId(v.stop).then(st => rmvGet('trip', { ...base, viaId: st.id })).then(j => ({ j, v })).catch(() => ({ j: {}, v })))
+      ]);
       const T = (pt) => hhmmToMin(pt.rtTime || pt.time, pt.rtDate || pt.date);
       const Tp = (pt) => hhmmToMin(pt.time, pt.date);
       const trips = [];
-      for (const t of arr1(j.Trip)) {
+      for (const { j, v } of results) for (const t of arr1(j.Trip)) {
         const legs = arr1(t.LegList && t.LegList.Leg);
         const parts = []; let walk = 0, pre = 0, post = 0;
         for (const l of legs) {
@@ -1059,11 +1065,11 @@
         }
         post = walk;
         if (!parts.length) {
-          const w = legs.reduce((s, l) => s + walkLegMin(l), 0);
-          trips.push({ onlyWalk: true, parts: [], startWalk: w, leave: fromMin, end: fromMin + w });
+          const w = legs.reduce((s2, l) => s2 + walkLegMin(l), 0);
+          trips.push({ onlyWalk: true, parts: [], startWalk: w });
           continue;
         }
-        trips.push({ parts, startWalk: Math.max(1, pre), postWalk: post });
+        trips.push({ parts, startWalk: Math.max(1, pre), postWalk: post, variant: v ? v.label : null });
       }
       live.legs[key] = { at: Date.now(), from: fromMin, trips };
     }
@@ -1082,15 +1088,21 @@
       const opts = c.trips.map(t => {
         if (t.onlyWalk) return { onlyWalk: true, parts: [], changes: 0, buffer: Infinity, walk: t.startWalk, leave: now, home: now + t.startWalk, tight: false, miss: false };
         const o = rateOption({ parts: t.parts, startWalk: t.startWalk });
+        o.variant = t.variant;
         o.walk += t.postWalk; o.home = t.parts[t.parts.length - 1].arr + t.postWalk; // "home" = dolazak na cilj
         return o;
       }).filter(o => o.leave >= now && !o.parts.some(x => x.cancelled) && !o.miss)
-        .sort((x, y) => x.home - y.home || (x.tight - y.tight) || x.changes - y.changes);
+        .sort((x, y) => x.home - y.home || (x.tight - y.tight) || x.changes - y.changes || (x.variant ? -1 : 1));
+      // ista veza iz više pretraga: zadrži jednu (sa nazivom varijante ako postoji)
+      const seenG = new Set();
+      for (let i = opts.length - 1; i >= 0; i--) { const k = opts[i].onlyWalk ? 'walk' : opts[i].parts.map(q => q.line + q.dep).join('|'); if (seenG.has(k)) { const keep = opts.find(o => o !== opts[i] && (o.onlyWalk ? 'walk' : o.parts.map(q => q.line + q.dep).join('|')) === k); if (keep && !keep.variant) keep.variant = opts[i].variant; opts.splice(i, 1); } else seenG.add(k); }
       if (!opts.length) return head + `<div class="card"><p class="empty">Nema više veza u narednom periodu.</p>${gm}</div>`;
       const fastest = opts[0];
       const calm = opts.filter(o => o !== fastest && o.home <= fastest.home + 8 && (o.changes === 0 || o.buffer >= 4) && (fastest.tight || o.changes < fastest.changes || o.buffer > fastest.buffer + 2 || o.leave > fastest.leave + 2))
         .sort((x, y) => x.changes - y.changes || x.home - y.home)[0];
-      const shown = [fastest, ...(calm ? [calm] : []), ...opts.filter(o => o !== fastest && o !== calm)].slice(0, 5);
+      // Uvek prikaži i najbolju vezu svake omiljene varijante.
+      const varBest = (dest.via || []).map(v => opts.find(o => o.variant === v.label)).filter(o => o && o !== fastest && o !== calm);
+      const shown = [fastest, ...(calm ? [calm] : []), ...varBest, ...opts.filter(o => o !== fastest && o !== calm && !varBest.includes(o))].slice(0, 6);
       const d = q => q.delay > 0 ? `<span class="late">+${q.delay}</span>` : (q.rt ? '<span class="ontime">✓</span>' : '');
       const html = shown.map(o => {
         const tag = o === fastest ? '<span class="tag fast">Najbrže</span>' : o === calm ? '<span class="tag calm">Manje stresa</span>' : '';
@@ -1098,7 +1110,7 @@
         const pills = o.parts.map(q => `<span class="pill pill-${q.cat === 'tram' ? 'tram' : q.cat === 'bus' ? 'bus' : q.cat === 's' ? 's' : 'u'} mini">${esc(q.line)}</span>`).join('');
         const go = o.leave - now;
         const steps = o.parts.map((q, i) => `${i ? ' → ' : ''}${esc(q.line)} <b>${fmtTime(q.dep)}</b>${d(q)} ${esc(short(q.from))}`).join('');
-        const notes = [o.changes === 0 ? 'bez presedanja' : o.tight ? `<span class="warn">tesno presedanje (${o.buffer} min)</span>` : `presedanje, rezerva ${o.buffer} min`, `hod ${o.walk} min`];
+        const notes = [...(o.variant ? [`<b>${esc(o.variant)}</b>`] : []), o.changes === 0 ? 'bez presedanja' : o.tight ? `<span class="warn">tesno presedanje (${o.buffer} min)</span>` : `presedanje, rezerva ${o.buffer} min`, `hod ${o.walk} min`];
         return `<div class="opt${o === fastest ? ' best' : o === calm ? ' calm' : ''}">
           <div class="opt-head">${tag}${pills}<span class="opt-go">${go <= 0 ? 'kreni sada' : 'kreni za ' + go + ' min (' + fmtTime(o.leave) + ')'}</span><span class="opt-home">stiže <b>${fmtTime(o.home)}</b>${o !== fastest ? ` <small>+${o.home - fastest.home}</small>` : ''}</span></div>
           <div class="opt-body">${o.startWalk}′ peške · ${steps} → ${esc(b.label)}</div>

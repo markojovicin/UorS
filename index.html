@@ -807,6 +807,7 @@
         stale.forEach(k => { live.legs[k] = { at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (live.legs[k] && live.legs[k].trips) || [], err: true }; });
       } finally {
         liveBusy = false;
+        if (isGeneric()) renderMap(); // adrese/stanice su možda tek sada poznate
         refreshChrome();
         renderRoutes(true);
         // Samo ako je u međuvremenu promenjena prečica i nije bilo greške.
@@ -1036,6 +1037,28 @@
       return cache[pl.addr];
     }
 
+    // Jedan HAFAS Trip -> delovi vožnje + hod pre/posle (hod po tvom tempu).
+    function parseTrip(t) {
+      const T = (pt) => hhmmToMin(pt.rtTime || pt.time, pt.rtDate || pt.date);
+      const Tp = (pt) => hhmmToMin(pt.time, pt.date);
+      const legs = arr1(t.LegList && t.LegList.Leg);
+      const parts = []; let walk = 0, pre = 0;
+      for (const l of legs) {
+        if (l.type !== 'JNY') { const w = walkLegMin(l); if (parts.length) walk += w; else pre += w; continue; }
+        parts.push({ line: lineOf(l), cat: catOf(l), from: l.Origin.name, to: l.Destination.name, dep: T(l.Origin), arr: T(l.Destination),
+          delay: T(l.Origin) - Tp(l.Origin), rt: !!l.Origin.rtTime, track: l.Origin.rtTrack || l.Origin.track || '',
+          cancelled: !!(l.cancelled || l.Origin.cancelled), walkBefore: parts.length ? Math.max(1, walk) : 0 });
+        walk = 0;
+      }
+      return { parts, pre, post: walk, walkOnly: parts.length ? 0 : legs.reduce((s2, l) => s2 + walkLegMin(l), 0) };
+    }
+    // Pešačka putanja zadata pomacima (m) od stanice-sidra -> [lon,lat] tačke.
+    function walkPathLL(w) {
+      const st = cachedStop(w.anchorStop); if (!st || st.lat == null) return null;
+      return w.m.map(([dx, dy]) => [st.lon + dx / 1000 / KX, st.lat + dy / 1000 / KY]);
+    }
+    const pathKm = ll => ll.reduce((s2, q, i) => i ? s2 + kmBetween(ll[i - 1], q) : 0, 0);
+
     async function fetchGen(key, fromMin) {
       const p = activeProfile(); if (!p) return;
       const dest = p.dests[gen.dest];
@@ -1044,49 +1067,49 @@
       const now = new Date();
       const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
       const base = { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 5, numB: 0, maxChange: 3 };
-      // Slobodna pretraga + po jedna za svaku omiljenu varijantu (preko određene stanice, npr. Ober-Eschbach ili Bad Homburg Bf).
+      const trips = [];
+      const push = (pt, label) => {
+        if (!pt.parts.length) { trips.push({ onlyWalk: true, parts: [], startWalk: pt.walkOnly }); return; }
+        trips.push({ parts: pt.parts, startWalk: Math.max(1, pt.pre), postWalk: pt.post, variant: label });
+      };
+      // Slobodna pretraga + po jedna za svaku omiljenu varijantu.
       const vias = (dest.via || []).slice(0, 3);
-      const results = await Promise.all([
-        rmvGet('trip', base).then(j => ({ j, v: null })),
+      await Promise.all([
+        rmvGet('trip', base).then(j => arr1(j.Trip).forEach(t => push(parseTrip(t), null))),
         ...vias.map(async v => {
           try {
+            if (v.walk) {
+              // Varijanta sa tvojim pešačkim presedanjem (bus do jedne stanice, pa prečicom peške do druge):
+              // deo 1 do početka/kraja putanje, hod po tvom tempu, deo 2 od/do stanice.
+              const st = await stopId(v.walk.anchorStop);
+              const ll = walkPathLL(v.walk); if (!ll) return;
+              const wMin = paceMin(pathKm(ll));
+              const far = ll[0]; // kraj putanje dalje od stanice (tu staje bus)
+              const toStation = gen.dir === 'to';
+              const q1 = toStation ? { ...base, destCoordLat: far[1], destCoordLong: far[0] } : { ...base, destId: st.id };
+              if (!toStation) { delete q1.destCoordLat; delete q1.destCoordLong; }
+              const j1 = await rmvGet('trip', { ...q1, numF: 4 });
+              const first = arr1(j1.Trip).map(parseTrip).filter(x => x.parts.length);
+              if (!first.length) return;
+              const t2 = Math.min(...first.map(x => x.parts[x.parts.length - 1].arr)) + wMin;
+              const q2 = toStation ? { ...base, originId: st.id, time: fmtTime(t2) } : { ...base, originCoordLat: far[1], originCoordLong: far[0], time: fmtTime(t2) };
+              if (toStation) { delete q2.originCoordLat; delete q2.originCoordLong; }
+              const second = arr1((await rmvGet('trip', { ...q2, numF: 6 })).Trip).map(parseTrip).filter(x => x.parts.length);
+              for (const x of first) {
+                const ready = x.parts[x.parts.length - 1].arr + x.post + wMin;
+                const y = second.find(z => z.parts[0].dep - z.pre >= ready);
+                if (!y) continue;
+                const p2 = y.parts.map((q, i) => i ? q : { ...q, walkBefore: Math.max(1, x.post + wMin + y.pre) });
+                push({ parts: [...x.parts, ...p2], pre: x.pre, post: y.post }, v.label);
+              }
+              return;
+            }
             const q = { ...base };
             if (v.stop) q.viaId = (await stopId(v.stop)).id;
-            let hw = 0;
-            // Varijanta sa tvojom stanicom kod kuće (npr. prečicom peške): kreni/završi na toj stanici, hod računamo sami.
-            if (v.homeStop) {
-              const hs = await stopId(v.homeStop);
-              const hl = await geocode(p.home);
-              hw = hs.lat != null ? paceMin(kmBetween(hl, [hs.lon, hs.lat]) * (v.shortcut || 1.15)) : 5;
-              if (gen.dir === 'to') { delete q.originCoordLat; delete q.originCoordLong; q.originId = hs.id; }
-              else { delete q.destCoordLat; delete q.destCoordLong; q.destId = hs.id; }
-            }
-            return { j: await rmvGet('trip', q), v, hw };
-          } catch (e) { return { j: {}, v }; }
+            arr1((await rmvGet('trip', q)).Trip).forEach(t => push(parseTrip(t), v.label));
+          } catch (e) { /* varijanta nije dostupna, ostale ostaju */ }
         })
       ]);
-      const T = (pt) => hhmmToMin(pt.rtTime || pt.time, pt.rtDate || pt.date);
-      const Tp = (pt) => hhmmToMin(pt.time, pt.date);
-      const trips = [];
-      for (const { j, v, hw = 0 } of results) for (const t of arr1(j.Trip)) {
-        const legs = arr1(t.LegList && t.LegList.Leg);
-        const parts = []; let walk = 0, pre = 0, post = 0;
-        for (const l of legs) {
-          if (l.type !== 'JNY') { const w = walkLegMin(l); if (parts.length) walk += w; else pre += w; continue; }
-          parts.push({ line: lineOf(l), cat: catOf(l), from: l.Origin.name, to: l.Destination.name, dep: T(l.Origin), arr: T(l.Destination),
-            delay: T(l.Origin) - Tp(l.Origin), rt: !!l.Origin.rtTime, track: l.Origin.rtTrack || l.Origin.track || '',
-            cancelled: !!(l.cancelled || l.Origin.cancelled), walkBefore: parts.length ? Math.max(1, walk) : 0 });
-          walk = 0;
-        }
-        post = walk;
-        if (hw) { if (gen.dir === 'to') pre += hw; else post += hw; }
-        if (!parts.length) {
-          const w = legs.reduce((s2, l) => s2 + walkLegMin(l), 0);
-          trips.push({ onlyWalk: true, parts: [], startWalk: w });
-          continue;
-        }
-        trips.push({ parts, startWalk: Math.max(1, pre), postWalk: post, variant: v ? v.label : null });
-      }
       live.legs[key] = { at: Date.now(), from: fromMin, trips };
     }
 
@@ -1145,8 +1168,9 @@
       const dest = p.dests[gen.dest];
       const pts = [placeLL(p.home), ...p.dests.map(placeLL)].filter(Boolean);
       const paths = (p.paths || []).map(pa => ({ pa, ll: pathLL({ ...pa, anchor: p.dests.find(d => d.id === pa.anchor) || p.home }) })).filter(x => x.ll);
+      (dest.via || []).filter(v => v.walk).forEach(v => { const ll = walkPathLL(v.walk); if (ll) paths.push({ pa: { label: v.walk.label || 'prečica', endLabel: v.walk.endLabel || '' }, ll, small: true }); });
       // Sa pešačkom rutom: zumiraj na ciljeve i rutu (kuća je daleko); inače kuća + cilj.
-      const focus = paths.length ? [...p.dests.map(placeLL).filter(Boolean)] : [placeLL(p.home), placeLL(dest)].filter(Boolean);
+      const focus = (p.paths || []).length ? [...p.dests.map(placeLL).filter(Boolean)] : [placeLL(p.home), placeLL(dest)].filter(Boolean);
       paths.forEach(x => focus.push(...x.ll));
       if (focus.length < 2) { $('routeMap').innerHTML = `<text x="200" y="170" fill="#64748b" font-size="11" text-anchor="middle">Mapa se crta kad RMV pronađe adrese</text>`; return; }
       const lons = focus.map(q => q[0]), lats = focus.map(q => q[1]);

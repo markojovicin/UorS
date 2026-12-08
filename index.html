@@ -527,9 +527,9 @@
       if (!cfg.rmvKey) { toast('Za živa vremena upiši RMV ključ u Podešavanja.'); openSettings(); return; }
       if ($('dayType').value !== 'auto') { toast('Uživo radi samo za danas. Do tada: procena po taktu.'); return; }
       if (live.status === 'error') toast('RMV: ' + live.msg + '. Prikazujem procenu.');
-      else if (live.status === 'ok') toast('Uživo iz RMV-a, osvežava se svakog minuta.');
+      else if (live.status === 'ok') toast('Uživo iz RMV-a, osvežava se na 2 minuta.');
       else toast('Učitavam RMV…');
-      Object.values(live.legs).forEach(c => c.at = 0); renderRoutes();
+      live.pauseUntil = 0; Object.values(live.legs).forEach(c => c.at = 0); renderRoutes();
     }
     function refreshChrome() {
       if ($('lblHome')) $('lblHome').textContent = cfg.homeName || 'Kuća';
@@ -695,6 +695,7 @@
       const bases = proxy ? [proxy.replace(/\/?$/, '/'), RMV_BASE] : [RMV_BASE];
       let lastErr;
       for (const base of bases) {
+        if (!budgetTake()) throw Object.assign(new Error('Dostignut limit od ' + BUDGET_MAX + ' RMV poziva na sat sa ovog uređaja'), { fatal: true });
         try {
           const r = await fetch(base + service + '?' + q, { cache: 'no-store' });
           if (r.status === 401 || r.status === 403) throw Object.assign(new Error('Ključ nije prihvaćen (' + r.status + ')'), { fatal: true });
@@ -762,26 +763,45 @@
       if (state.shortcut === 'toHome') return ['tramH', 'u2N', 'optTram', 'optU'];
       return [];
     }
+    // Zaštita od preteranih poziva (RMV limit je 600/h po servisu za ključ):
+    // - posle greške pauza 2, 4, 8 … do 30 min (nema ponavljanja u petlji)
+    // - najviše 150 poziva na sat sa ovog uređaja, broji se u localStorage
+    // - samo dok je ekran aplikacije vidljiv
+    const BUDGET_KEY = 'uors_rmv_budget', BUDGET_MAX = 150;
+    function budgetTake() {
+      let b = {};
+      try { b = JSON.parse(localStorage.getItem(BUDGET_KEY) || '{}'); } catch (e) {}
+      const hour = Math.floor(Date.now() / 3600000);
+      if (b.hour !== hour) b = { hour, n: 0 };
+      if (b.n >= BUDGET_MAX) return false;
+      b.n++; localStorage.setItem(BUDGET_KEY, JSON.stringify(b));
+      return true;
+    }
+    live.errCount = 0; live.pauseUntil = 0;
     async function ensureLive(fromMin) {
-      if (!liveEnabled() || liveBusy) return;
+      if (!liveEnabled() || liveBusy || document.hidden || Date.now() < live.pauseUntil) return;
       const stale = neededLegs().filter(k => LEG_DEFS[k]() && (() => {
         const c = live.legs[k];
         const f = fromMin + (LEG_OFFSET[k] || 0);
-        return !c || Date.now() - c.at > 60000 || f < c.from || f > c.from + 20;
+        return !c || Date.now() - c.at > 120000 || f < c.from - 1 || f > c.from + 20;
       })());
       if (!stale.length) return;
       liveBusy = true;
+      const sc = state.shortcut;
       try {
         await Promise.all(stale.map(k => (k.startsWith('opt') ? fetchOpt : fetchLeg)(k, fromMin + (LEG_OFFSET[k] || 0))));
-        live.status = 'ok'; live.msg = '';
+        live.status = 'ok'; live.msg = ''; live.errCount = 0;
       } catch (e) {
         live.status = 'error'; live.msg = e.message || 'Mreža';
-        stale.forEach(k => { if (!live.legs[k]) live.legs[k] = { at: Date.now(), from: fromMin, trips: [], err: true }; else live.legs[k].at = Date.now(); });
+        live.errCount++;
+        live.pauseUntil = Date.now() + Math.min(30, 2 ** live.errCount) * 60000;
+        stale.forEach(k => { live.legs[k] = { at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (live.legs[k] && live.legs[k].trips) || [], err: true }; });
       } finally {
         liveBusy = false;
         refreshChrome();
         renderRoutes(true);
-        setTimeout(() => ensureLive(getSelectedMinutes()), 0); // ako se prečica promenila u međuvremenu
+        // Samo ako je u međuvremenu promenjena prečica i nije bilo greške.
+        if (state.shortcut !== sc && live.status === 'ok') ensureLive(getSelectedMinutes());
       }
     }
 
@@ -1107,6 +1127,7 @@
         ? '<span>Tražim lokaciju… (ostaje samo na telefonu)</span>'
         : `<span>Ruta ~${total} km · <b>Gde sam?</b> prikazuje tvoju poziciju na ruti (lokacija se nigde ne šalje)</span>`;
     }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renderRoutes(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && geo.watch !== null) { navigator.geolocation.clearWatch(geo.watch); geo.watch = null; geo.paused = true; }
       else if (!document.hidden && geo.paused) { geo.paused = false; toggleLocation(); }

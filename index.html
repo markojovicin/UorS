@@ -697,22 +697,23 @@
 
     async function rmvGet(service, params) {
       const q = new URLSearchParams({ ...params, format: 'json', accessId: cfg.rmvKey }).toString();
-      // RMV ne šalje CORS zaglavlje, pa pregledač blokira direktan poziv -> prvo proxy (Cloudflare Worker), pa direktno.
+      // RMV ne šalje CORS zaglavlje, pa pregledač blokira direktan poziv -> ide preko proxyja (Cloudflare Worker).
       const proxy = cfg.proxyUrl || RMV_PROXY;
-      const bases = proxy ? [proxy.replace(/\/?$/, '/'), RMV_BASE] : [RMV_BASE];
-      let lastErr;
-      for (const base of bases) {
-        if (!budgetTake()) throw Object.assign(new Error('Dostignut limit od ' + BUDGET_MAX + ' RMV poziva na sat sa ovog uređaja'), { fatal: true });
-        try {
-          const r = await fetch(base + service + '?' + q, { cache: 'no-store' });
-          if (r.status === 401 || r.status === 403) throw Object.assign(new Error('Ključ nije prihvaćen (' + r.status + ')'), { fatal: true });
-          if (!r.ok) throw new Error('RMV ' + r.status);
-          const j = await r.json();
-          if (j.errorCode) throw Object.assign(new Error(j.errorText || j.errorCode), { fatal: /KEY|AUTH|ACCESS/i.test(j.errorCode) });
-          return j;
-        } catch (e) { lastErr = e; if (e.fatal) break; }
-      }
-      throw lastErr;
+      const base = proxy ? proxy.replace(/\/?$/, '/') : RMV_BASE;
+      const via = proxy ? 'proxy' : 'RMV';
+      if (!budgetTake()) throw Object.assign(new Error('Dostignut limit od ' + BUDGET_MAX + ' RMV poziva na sat sa ovog uređaja'), { fatal: true });
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 12000);
+      let r;
+      try { r = await fetch(base + service + '?' + q, { cache: 'no-store', signal: ctl.signal }); }
+      catch (e) { throw new Error(e.name === 'AbortError' ? via + ' ne odgovara 12 s (' + service + ')' : via + ': ' + (e.message || 'mreža')); }
+      finally { clearTimeout(timer); }
+      let j = null;
+      try { j = await r.json(); } catch (e) {}
+      if (j && j.errorCode) throw Object.assign(new Error('RMV ' + j.errorCode + (j.errorText ? ': ' + j.errorText : '')), { fatal: /KEY|AUTH|ACCESS|QUOTA|LIMIT/i.test(j.errorCode) });
+      if (!r.ok) throw new Error(via + ' HTTP ' + r.status + ' (' + service + ')');
+      if (!j) throw new Error(via + ': odgovor nije JSON (' + service + ')');
+      return j;
     }
 
     const stopReq = {};
@@ -1121,7 +1122,7 @@
       const gm = `<div class="card-actions">${checkBtn(a.addr, b.addr, 'Proveri u Google Maps')}</div>`;
       const c = live.legs.gen;
       if (!liveEnabled() || !c || !c.trips.length) {
-        const msg = !liveEnabled() ? 'Uživo radi za danas, sa RMV vezom.' : c && c.err ? 'RMV trenutno ne odgovara.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
+        const msg = !liveEnabled() ? 'Uživo radi za danas, sa RMV vezom.' : (c && c.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
         return head + `<div class="card"><p class="empty">${msg}</p>${gm}</div>`;
       }
       const opts = c.trips.map(t => {

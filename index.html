@@ -384,7 +384,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.9.2</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.10.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -557,7 +557,7 @@
     function refreshChrome() {
       if ($('lblHome')) $('lblHome').textContent = cfg.homeName || 'Kuća';
       if ($('lblWork')) $('lblWork').textContent = cfg.workName || 'Posao';
-      $('setupBanner').classList.toggle('show', !isGeneric() && (!cfg.homeAddr || !cfg.workAddr));
+      $('setupBanner').classList.toggle('show', !isGeneric() && !cfg.homeAddr && !cfg.homeStop);
       const isLive = liveEnabled() && live.status === 'ok';
       $('liveText').textContent = !cfg.rmvKey ? 'Procena' : isOffline() ? 'Offline' : isLive ? 'Uživo' : live.status === 'error' ? 'RMV greška' : 'RMV…';
       $('liveChip').classList.toggle('live', isLive);
@@ -986,8 +986,31 @@
     const PROF_KEY = 'uors_profiles';
     function loadProfiles() { try { return JSON.parse(localStorage.getItem(PROF_KEY) || 'null'); } catch (e) { return null; } }
     let profiles = loadProfiles();
-    const activeProfile = () => profiles && profiles.list.find(p => p.id === profiles.active) || null;
-    const isGeneric = () => { const p = activeProfile(); return !!(p && !p.main); };
+    const rawProfile = () => profiles && profiles.list.find(p => p.id === profiles.active) || null;
+    // Markova mesta se grade iz Podešavanja (adrese ostaju samo na telefonu).
+    const BH_SUBS = [{ label: 'Rathaus', stop: 'Bad Homburg Rathaus' }, { label: 'Kurhaus', stop: 'Bad Homburg Kurhaus' }, { label: 'Bahnhof (bus)', stop: 'Bad Homburg Bahnhof' }];
+    function markoPlaces() {
+      const home = { label: cfg.homeName || 'Kuća', ...(cfg.homeAddr ? { addr: cfg.homeAddr } : cfg.homeStop ? { stop: cfg.homeStop } : {}), ll: STOPS.home.lonlat };
+      const work = { id: 'work', label: cfg.workName || 'Posao', short: cfg.workStop || '', icon: 'building', ...(cfg.workAddr ? { addr: cfg.workAddr } : { stop: ffm(cfg.workStop || 'Baseler Straße') }), ll: STOPS.work.lonlat };
+      return { home, dests: [work,
+        { id: 'pr', label: 'P+R Nieder-Eschbach', stop: 'Frankfurt (Main) Nieder-Eschbach', ll: STOPS.pr.lonlat },
+        { id: 'hbf', label: 'Hauptbahnhof', stop: 'Frankfurt (Main) Hauptbahnhof', ll: STOPS.hbf.lonlat },
+        { id: 'hg', label: 'Bad Homburg', subs: BH_SUBS }] };
+    }
+    const activeProfile = () => { const p = rawProfile(); return p && p.main ? { ...p, ...markoPlaces() } : p; };
+    // Marko: Kuća→Posao, P+R→Posao i Posao→Kuća koriste njegov detaljni prikaz (P+R, procena po taktu, "Do U2 · uživo").
+    function markoShortcut() {
+      const k = gen.from + '>' + gen.to;
+      return k === 'home>d0' ? 'toWork' : k === 'd1>d0' ? 'prOnly' : k === 'd0>home' ? 'toHome' : null;
+    }
+    const isGeneric = () => { const p = rawProfile(); return !!(p && (!p.main || !markoShortcut())); };
+    function syncMode() {
+      const p = rawProfile();
+      if (p && p.main) { const sc = markoShortcut(); if (sc) state.shortcut = sc; }
+      const g = isGeneric();
+      $('tunnelBtn').style.display = g ? 'none' : '';
+      $('weatherBtn').style.display = g ? 'none' : '';
+    }
     let gen = { from: 'home', to: 'd0' }; // izbor "Gde sam" / "Gde idem" (ključevi mesta, ne adrese)
     const GEN_SEL_KEY = 'uors_gen_sel';
 
@@ -1027,12 +1050,10 @@
       if (!profiles || !profiles.list.length) { bar.style.display = 'none'; return; }
       bar.style.display = '';
       bar.innerHTML = profiles.list.map(p => `<button class="${p.id === profiles.active ? 'active' : ''}" onclick="selectProfile('${esc(p.id)}')">${esc(p.name)}</button>`).join('');
-      const g = isGeneric();
-      $('shortcuts').style.display = g ? 'none' : '';
-      $('tunnelBtn').style.display = g ? 'none' : '';
-      $('weatherBtn').style.display = g ? 'none' : '';
-      $('genPick').style.display = g ? '' : 'none';
-      if (g) { if (!gen.loaded) gen = loadGenSel(profiles.active); renderGenNav(); }
+      $('shortcuts').style.display = 'none';
+      $('genPick').style.display = '';
+      if (!gen.loaded) gen = loadGenSel(profiles.active);
+      renderGenNav(); syncMode();
     }
 
     // Sva mesta profila: kuća, ciljevi, a ciljevi sa više mesta (Bad Homburg) kao posebne stavke.
@@ -1098,12 +1119,12 @@
       if (gen[other] === k) gen[other] = prev;
       if (gen.to === 'gps') gen.to = gen.from === 'home' ? (genPlaces(activeProfile())[1] || {}).k || 'home' : 'home';
       if (gen.from === 'gps' && !gpsLL()) askGps();
-      saveGenSel(); live.legs.gen = null; live.pauseUntil = 0; renderGenNav(); redraw();
+      saveGenSel(); live.legs.gen = null; live.pauseUntil = 0; renderGenNav(); syncMode(); redraw();
     }
     function swapGen() {
       const f = gen.from === 'gps' ? 'home' : gen.from;
       gen = { ...gen, from: gen.to, to: f, shown: null, sel: 0 };
-      saveGenSel(); live.legs.gen = null; live.pauseUntil = 0; renderGenNav(); redraw();
+      saveGenSel(); live.legs.gen = null; live.pauseUntil = 0; renderGenNav(); syncMode(); redraw();
     }
     const addrOf = pl => pl.addr || pl.stop || (pl.ll ? pl.ll[1].toFixed(5) + ',' + pl.ll[0].toFixed(5) : '');
     function redraw() {

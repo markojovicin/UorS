@@ -340,6 +340,7 @@
       <button data-sc="fromHere" onclick="selectShortcut('fromHere')"><span class="ico"><svg class="i"><use href="#i-pin"/></svg></span>Odavde</button>
     </nav>
     <nav class="segmented" id="genNav" style="display:none"></nav>
+    <nav class="segmented profiles" id="genSub" style="display:none"></nav>
 
     <div class="controls">
       <button id="tunnelBtn" class="toggle" onclick="toggleTunnel()"><span class="toggle-label"><svg class="i"><use href="#i-metro"/></svg>Već na peronu</span><span class="switch"></span></button>
@@ -369,7 +370,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.7.4</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.8.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -789,7 +790,7 @@
       return true;
     }
     live.errCount = 0; live.pauseUntil = 0;
-    const liveCtx = () => (profiles ? profiles.active : '') + '|' + state.shortcut + '|' + gen.dest + gen.dir;
+    const liveCtx = () => (profiles ? profiles.active : '') + '|' + state.shortcut + '|' + gen.dest + gen.dir + (gen.sub || 0);
     async function ensureLive(fromMin) {
       if (liveBusy) { live.again = true; return; }
       if (!liveEnabled() || document.hidden || Date.now() < live.pauseUntil) return;
@@ -1012,6 +1013,7 @@
       $('tunnelBtn').style.display = g ? 'none' : '';
       $('weatherBtn').style.display = g ? 'none' : '';
       $('genNav').style.display = g ? '' : 'none';
+      if (!g) $('genSub').style.display = 'none';
       if (g) renderGenNav();
     }
 
@@ -1022,17 +1024,36 @@
       btns.push(`<button class="${gen.dir === 'back' ? 'active' : ''}" onclick="selectGen(gen.dest,'back')"><span class="ico">${ic('home')}</span>Kući</button>`);
       $('genNav').innerHTML = btns.join('');
       $('genNav').style.gridTemplateColumns = `repeat(${btns.length}, 1fr)`;
+      // Cilj sa više mesta (npr. Bad Homburg: Rathaus / Kurhaus / Bahnhof): drugi red izbora.
+      const d = p.dests[gen.dest];
+      const sub = $('genSub');
+      if (d && d.subs && d.subs.length) {
+        sub.style.display = '';
+        sub.style.gridTemplateColumns = `repeat(${d.subs.length}, 1fr)`;
+        sub.innerHTML = d.subs.map((x, i) => `<button class="${(gen.sub || 0) === i ? 'active' : ''}" onclick="selectSub(${i})">${esc(x.label)}</button>`).join('');
+      } else sub.style.display = 'none';
+    }
+    function selectSub(i) { gen = { ...gen, sub: i, shown: null, sel: 0 }; live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes(); }
+    // Trenutni cilj (uz izabrano podmesto ako ih ima).
+    function curDest() {
+      const p = activeProfile(); const d = p.dests[gen.dest];
+      if (!d || !d.subs || !d.subs.length) return d;
+      const x = d.subs[Math.min(gen.sub || 0, d.subs.length - 1)];
+      return { ...d, ...x, label: d.label + ' · ' + x.label, via: x.via || d.via || [], subs: d.subs };
     }
     function selectOpt(i) { gen.sel = i; document.querySelectorAll('.opts .opt[data-sel]').forEach((el, k) => el.dataset.sel = k === i ? 1 : 0); renderMap(); }
-    function selectGen(i, dir) { gen = { dest: i, dir }; live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes(); }
+    function selectGen(i, dir) { gen = { dest: i, dir, sub: i === gen.dest ? gen.sub : 0 }; live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes(); }
 
     // Adresa -> koordinate: prvo sačuvane (približne iz uvoza), pa RMV geokod (keš trajno).
     const GEO_CACHE_KEY = 'uors_rmv_geo';
     function placeLL(pl) {
+      if (!pl) return null;
+      if (pl.stop && !pl.addr) { const st = cachedStop(pl.stop); return st && st.lat != null ? [st.lon, st.lat] : (pl.ll || null); }
       try { const c = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}')[pl.addr]; if (c) return c; } catch (e) {}
       return pl.ll || null;
     }
     async function geocode(pl) {
+      if (pl.stop && !pl.addr) { const st = await stopId(pl.stop); if (st.lat == null) throw new Error('Stanica bez koordinata: ' + pl.stop); return [st.lon, st.lat]; }
       let cache = {};
       try { cache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}'); } catch (e) {}
       if (cache[pl.addr]) return cache[pl.addr];
@@ -1074,7 +1095,7 @@
     async function fetchGen(key, fromMin) {
       const p = activeProfile(); if (!p) return;
       const startCtx = liveCtx();
-      const dest = p.dests[gen.dest];
+      const dest = curDest();
       const [a, b] = gen.dir === 'to' ? [p.home, dest] : [dest, p.home];
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
       const now = new Date();
@@ -1134,7 +1155,7 @@
 
     function renderGeneric(now) {
       const p = activeProfile();
-      const dest = p.dests[gen.dest];
+      const dest = curDest();
       const [a, b] = gen.dir === 'to' ? [p.home, dest] : [dest, p.home];
       const head = `<div class="section-title">${esc(p.name)} · ${esc(a.label)} → ${esc(b.label)}${liveEnabled() ? ' · uživo' : ''}</div>`;
       const gm = `<div class="card-actions">${checkBtn(a.addr, b.addr, 'Proveri u Google Maps')}</div>`;
@@ -1190,7 +1211,7 @@
     }
     function renderProfileMap() {
       const p = activeProfile();
-      const dest = p.dests[gen.dest];
+      const dest = curDest();
       const pts = [placeLL(p.home), ...p.dests.map(placeLL)].filter(Boolean);
       const paths = (p.paths || []).map(pa => ({ pa, ll: pathLL({ ...pa, anchor: p.dests.find(d => d.id === pa.anchor) || p.home }) })).filter(x => x.ll);
       (dest.via || []).filter(v => v.walk).forEach(v => { const ll = walkPathLL(v.walk); if (ll) paths.push({ pa: { label: v.walk.label || 'prečica', endLabel: v.walk.endLabel || '' }, ll, small: true }); });
@@ -1239,7 +1260,8 @@
         return `<circle cx="${x}" cy="${y}" r="5" fill="${fill}" stroke="#fff" stroke-width="1.5"/><text x="${right ? x + 9 : x - 9}" y="${y + 1}" fill="#e2e8f0" font-size="10.5" font-weight="700" text-anchor="${right ? 'start' : 'end'}">${esc(label)}</text>` +
           (sub ? `<text x="${right ? x + 9 : x - 9}" y="${y + 12}" fill="#64748b" font-size="8.5" text-anchor="${right ? 'start' : 'end'}">${esc(sub)}</text>` : ''); };
       svg += mark(H, '#f1f5f9', p.home.label, '');
-      p.dests.forEach(q => { svg += mark(placeLL(q), q === dest ? '#e30613' : '#64748b', q.label, q.short || ''); });
+      p.dests.filter(q => !q.subs).forEach(q => { if (q.id !== dest.id) svg += mark(placeLL(q), '#64748b', q.label, q.short || ''); });
+      svg += mark(placeLL(dest), '#e30613', dest.label, dest.short || '');
       const sx = VB.w - 14 - km * SCALE, sy = VB.h - 12;
       svg += `<path d="M${sx} ${sy - 3}V${sy}H${sx + km * SCALE}V${sy - 3}" fill="none" stroke="#64748b" stroke-width="1.2"/><text x="${sx + km * SCALE / 2}" y="${sy - 5}" fill="#64748b" font-size="8.5" text-anchor="middle">${km < 1 ? '500 m' : km + ' km'}</text>`;
       svg += `<circle id="gpsAcc" r="0" fill="#38bdf8" fill-opacity=".12" stroke="#38bdf8" stroke-opacity=".35" visibility="hidden"/>`;

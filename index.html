@@ -384,7 +384,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.9.1</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.9.2</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -548,9 +548,10 @@
     function liveInfo() {
       if (!cfg.rmvKey) { toast('Za živa vremena upiši RMV ključ u Podešavanja.'); openSettings(); return; }
       if ($('dayType').value !== 'auto') { toast('Uživo radi samo za danas. Do tada: procena po taktu.'); return; }
-      if (live.status === 'error') toast('RMV: ' + live.msg + '. Prikazujem procenu.');
-      else if (live.status === 'ok') toast('Uživo iz RMV-a, osvežava se na 2 minuta.');
-      else toast('Učitavam RMV…');
+      // Dodir na dugme: Uživo <-> Offline (offline ne troši RMV pozive)
+      if (!isOffline()) { localStorage.setItem('uors_offline', '1'); toast('Offline: bez RMV poziva. Dodirni ponovo za uživo.'); refreshChrome(); try { renderMap(); } catch (e) {} renderRoutes(); return; }
+      localStorage.removeItem('uors_offline');
+      toast('Uživo iz RMV-a, osvežava se na 2 minuta.');
       live.pauseUntil = 0; Object.values(live.legs).forEach(c => c.at = 0); renderRoutes();
     }
     function refreshChrome() {
@@ -558,12 +559,13 @@
       if ($('lblWork')) $('lblWork').textContent = cfg.workName || 'Posao';
       $('setupBanner').classList.toggle('show', !isGeneric() && (!cfg.homeAddr || !cfg.workAddr));
       const isLive = liveEnabled() && live.status === 'ok';
-      $('liveText').textContent = !cfg.rmvKey ? 'Procena' : isLive ? 'Uživo' : live.status === 'error' ? 'RMV greška' : 'RMV…';
+      $('liveText').textContent = !cfg.rmvKey ? 'Procena' : isOffline() ? 'Offline' : isLive ? 'Uživo' : live.status === 'error' ? 'RMV greška' : 'RMV…';
       $('liveChip').classList.toggle('live', isLive);
       $('liveChip').classList.toggle('err', !!cfg.rmvKey && live.status === 'error');
       $('liveNotice').style.display = isLive ? 'none' : '';
       $('liveNoticeText').innerHTML = !cfg.rmvKey
         ? 'Vremena su <b>procena po taktu</b>. Za prava RMV vremena i kašnjenja upiši RMV ključ u Podešavanja (radi za danas). Bez interneta ostaje procena.'
+        : isOffline() ? 'Offline režim: <b>procena po taktu</b>' + (isGeneric() ? ', poslednje današnje RMV veze i pešačka procena' : '') + '. Dodirni „Offline“ gore za uživo.'
         : $('dayType').value !== 'auto' ? 'Za izabrani dan su vremena <b>procena po taktu</b>. RMV uživo radi za danas.'
         : live.status === 'error' && /fetch|load failed|network/i.test(live.msg) && !(cfg.proxyUrl || RMV_PROXY) ? 'RMV ne dozvoljava pozive direktno iz pregledača, pa je potreban mali proxy (uputstvo je u chatu). Do tada: <b>procena po taktu</b>.'
         : live.status === 'error' ? `RMV trenutno ne odgovara (${esc(live.msg)}). Prikazujem <b>procenu po taktu</b>.`
@@ -709,7 +711,8 @@
       gen:   () => isGeneric() ? [] : null
     };
     const ffm = n => /frankfurt/i.test(n) ? n : 'Frankfurt (Main) ' + n;
-    const liveEnabled = () => !!cfg.rmvKey && $('dayType').value === 'auto';
+    const isOffline = () => localStorage.getItem('uors_offline') === '1';
+    const liveEnabled = () => !!cfg.rmvKey && !isOffline() && $('dayType').value === 'auto';
     const arr1 = x => Array.isArray(x) ? x : (x ? [x] : []);
 
     async function rmvGet(service, params) {
@@ -1267,12 +1270,12 @@
       if (gen.from === gen.to) return head + `<div class="card"><p class="empty">Izaberi različito polazište i cilj.</p></div>`;
       let c = live.legs.gen && live.legs.gen.ctx === liveCtx() ? live.legs.gen : null;
       let stale = '';
-      if (!c || c.err) {
-        const last = liveEnabled() && loadGenLast(liveCtx());
-        if (last) { c = { trips: last.trips, varStat: last.varStat }; stale = `<div class="opt-notes warn" style="padding:6px 10px">RMV sada ne odgovara · poslednji poznati RMV podaci od ${new Date(last.at).toTimeString().slice(0, 5)} (bez novih kašnjenja)</div>`; }
+      if (!c || c.err || isOffline()) {
+        const last = (liveEnabled() || isOffline()) && loadGenLast(liveCtx());
+        if (last) { c = { trips: last.trips, varStat: last.varStat }; stale = `<div class="opt-notes warn" style="padding:6px 10px">${isOffline() ? 'Offline' : 'RMV sada ne odgovara'} · poslednji poznati RMV podaci od ${new Date(last.at).toTimeString().slice(0, 5)} (bez novih kašnjenja)</div>`; }
       }
-      if (!liveEnabled() || !c || !c.trips.length) {
-        const msg = !liveEnabled() ? 'RMV uživo radi samo za danas.' : (live.legs.gen && live.legs.gen.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
+      if ((!liveEnabled() && !(isOffline() && c)) || !c || !c.trips.length) {
+        const msg = isOffline() ? 'Offline: za ovu rutu danas nema sačuvanih RMV veza.' : !liveEnabled() ? 'RMV uživo radi samo za danas.' : (live.legs.gen && live.legs.gen.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
         return head + `<div class="card"><p class="empty">${a.gps && !a.ll ? 'Čekam tvoju lokaciju… (dozvoli lokaciju za UorS)' : msg}</p></div>` + offlineCard(p, a, b, now, gm);
       }
       const opts = c.trips.map(t => {

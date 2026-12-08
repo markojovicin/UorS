@@ -145,6 +145,15 @@
     .segmented.profiles button { flex-direction: row; justify-content: center; font-size: 13px; padding: 7px 4px; }
     .segmented button.active { background: var(--surface-2); color: #fff; box-shadow: inset 0 0 0 1px rgba(56,189,248,.5); }
 
+    /* Gde sam / Gde idem */
+    .trip-pick { display: grid; grid-template-columns: 1fr 44px; gap: 6px; padding: 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .tp-row { grid-column: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .tp-lbl { display: flex; align-items: center; gap: 5px; width: 92px; flex: none; font-size: 12px; font-weight: 700; color: var(--muted); }
+    .tp-lbl .i { width: 16px; height: 16px; }
+    .tp-row select { flex: 1; min-width: 0; background: var(--surface-2); color: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 9px 8px; font-size: 14px; font-weight: 700; }
+    .tp-swap { grid-column: 2; grid-row: 1 / span 2; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+    .tp-swap .i { width: 20px; height: 20px; }
+
     /* Controls */
     .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .toggle {
@@ -300,6 +309,8 @@
       <symbol id="i-building" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10.5 21v-3h3v3"/></symbol>
       <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16V11.5L7 6.5A1.5 1.5 0 0 1 8.4 5.5h7.2A1.5 1.5 0 0 1 17 6.5l2 5V16"/><rect x="3.5" y="11.5" width="17" height="5" rx="1.5"/><path d="M6 16.5V19M18 16.5V19M7.5 14h.01M16.5 14h.01"/></symbol>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 19V5M4.5 8.5 8 5l3.5 3.5M16 5v14M12.5 15.5 16 19l3.5-3.5"/></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
       <symbol id="i-metro" viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="13" height="14" rx="3"/><path d="M5.5 11h13M9 14.5h.01M15 14.5h.01M8.5 21l2-3.5M15.5 21l-2-3.5"/></symbol>
       <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 6.5l2.5-2M9.5 19.5 12 17.5l2.5 2"/></symbol>
@@ -339,8 +350,11 @@
       <button data-sc="toHome" onclick="selectShortcut('toHome')"><span class="ico"><svg class="i"><use href="#i-home"/></svg></span>Kući</button>
       <button data-sc="fromHere" onclick="selectShortcut('fromHere')"><span class="ico"><svg class="i"><use href="#i-pin"/></svg></span>Odavde</button>
     </nav>
-    <nav class="segmented" id="genNav" style="display:none"></nav>
-    <nav class="segmented profiles" id="genSub" style="display:none"></nav>
+    <div class="trip-pick" id="genPick" style="display:none">
+      <label class="tp-row"><span class="tp-lbl"><svg class="i"><use href="#i-pin"/></svg>Gde sam</span><select id="genFrom" onchange="setGen('from', this.value)"></select></label>
+      <label class="tp-row"><span class="tp-lbl"><svg class="i"><use href="#i-flag"/></svg>Gde idem</span><select id="genTo" onchange="setGen('to', this.value)"></select></label>
+      <button class="tp-swap" onclick="swapGen()" aria-label="Zameni smer"><svg class="i"><use href="#i-swap"/></svg></button>
+    </div>
 
     <div class="controls">
       <button id="tunnelBtn" class="toggle" onclick="toggleTunnel()"><span class="toggle-label"><svg class="i"><use href="#i-metro"/></svg>Već na peronu</span><span class="switch"></span></button>
@@ -370,7 +384,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.8.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.9.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -790,7 +804,7 @@
       return true;
     }
     live.errCount = 0; live.pauseUntil = 0;
-    const liveCtx = () => (profiles ? profiles.active : '') + '|' + state.shortcut + '|' + gen.dest + gen.dir + (gen.sub || 0);
+    const liveCtx = () => (profiles ? profiles.active : '') + '|' + state.shortcut + '|' + gen.from + '>' + gen.to + (gen.from === 'gps' || gen.to === 'gps' ? gpsCtx() : '');
     async function ensureLive(fromMin) {
       if (liveBusy) { live.again = true; return; }
       if (!liveEnabled() || document.hidden || Date.now() < live.pauseUntil) return;
@@ -971,7 +985,8 @@
     let profiles = loadProfiles();
     const activeProfile = () => profiles && profiles.list.find(p => p.id === profiles.active) || null;
     const isGeneric = () => { const p = activeProfile(); return !!(p && !p.main); };
-    let gen = { dest: 0, dir: 'to' }; // dir: 'to' = od kuće ka cilju, 'back' = ka kući
+    let gen = { from: 'home', to: 'd0' }; // izbor "Gde sam" / "Gde idem" (ključevi mesta, ne adrese)
+    const GEN_SEL_KEY = 'uors_gen_sel';
 
     function importFromHash() {
       const m = /^#uvoz=([A-Za-z0-9_-]+)$/.exec(location.hash);
@@ -996,7 +1011,7 @@
     function selectProfile(id) {
       profiles.active = id;
       localStorage.setItem(PROF_KEY, JSON.stringify(profiles));
-      gen = { dest: 0, dir: 'to' };
+      gen = loadGenSel(id);
       live.legs.gen = null;
       applyProfileUI();
       renderMap(); renderRoutes();
@@ -1012,47 +1027,94 @@
       $('shortcuts').style.display = g ? 'none' : '';
       $('tunnelBtn').style.display = g ? 'none' : '';
       $('weatherBtn').style.display = g ? 'none' : '';
-      $('genNav').style.display = g ? '' : 'none';
-      if (!g) $('genSub').style.display = 'none';
-      if (g) renderGenNav();
+      $('genPick').style.display = g ? '' : 'none';
+      if (g) { if (!gen.loaded) gen = loadGenSel(profiles.active); renderGenNav(); }
     }
 
+    // Sva mesta profila: kuća, ciljevi, a ciljevi sa više mesta (Bad Homburg) kao posebne stavke.
+    function genPlaces(p) {
+      const L = [{ k: 'home', pl: { ...p.home, label: p.home.label || 'Kuća', isHome: true } }];
+      p.dests.forEach((d, i) => {
+        if (d.subs && d.subs.length) d.subs.forEach((x, j) => L.push({ k: 'd' + i + '.' + j, pl: { ...d, ...x, id: d.id + '.' + j, label: d.label + ' · ' + x.label, via: x.via || d.via || [], subs: null } }));
+        else L.push({ k: 'd' + i, pl: d });
+      });
+      return L;
+    }
+    // Trenutna lokacija za "Gde sam": iz praćenja ("Gde sam?" na mapi) ili jednokratno očitavanje.
+    let gpsFix = null;
+    const gpsLL = () => (geo.pos && geo.pos.ll) || (gpsFix && gpsFix.ll) || null;
+    const gpsCtx = () => { const ll = gpsLL(); return ll ? '@' + Math.round(ll[0] * 250) + ',' + Math.round(ll[1] * 250) : '@?'; };
+    function askGps() {
+      if (!('geolocation' in navigator)) { toast('Ovaj pregledač ne daje lokaciju'); return; }
+      navigator.geolocation.getCurrentPosition(q => {
+        gpsFix = { ll: [q.coords.longitude, q.coords.latitude], at: Date.now() };
+        if (gen.from === 'gps') { live.legs.gen = null; renderMap(); renderRoutes(); }
+      }, err => toast(err.code === 1 ? 'Lokacija nije dozvoljena (Podešavanja → Safari/UorS → Lokacija)' : 'Lokacija trenutno nije dostupna'),
+        { enableHighAccuracy: true, maximumAge: 60000, timeout: 20000 });
+    }
+    function genPlace(k) {
+      const p = activeProfile();
+      if (k === 'gps') return { label: 'Moja lokacija', gps: true, ll: gpsLL() };
+      const L = genPlaces(p);
+      return (L.find(x => x.k === k) || L[0]).pl;
+    }
+    // Krajevi puta + omiljene varijante: cilj ih nosi kad se kreće od kuće ili odavde; polazište kad se ide kući.
+    function genEnds() {
+      const a = genPlace(gen.from), b = genPlace(gen.to);
+      let via = [], dir = 'to';
+      if ((a.isHome || a.gps) && b.via && b.via.length) via = b.via;
+      else if (b.isHome && a.via && a.via.length) { via = a.via; dir = 'back'; }
+      return { a, b, via, dir };
+    }
+    function loadGenSel(pid) {
+      const p = activeProfile();
+      let g = null; try { g = JSON.parse(localStorage.getItem(GEN_SEL_KEY) || '{}')[pid]; } catch (e) {}
+      const keys = p ? genPlaces(p).map(x => x.k) : [];
+      const ok = k => k === 'gps' || keys.includes(k);
+      const r = g && ok(g.from) && ok(g.to) ? { from: g.from, to: g.to } : { from: 'home', to: keys[1] || 'home' };
+      if (r.from === 'gps' && !gpsLL()) askGps();
+      return { ...r, loaded: true };
+    }
+    function saveGenSel() {
+      let all = {}; try { all = JSON.parse(localStorage.getItem(GEN_SEL_KEY) || '{}'); } catch (e) {}
+      all[profiles.active] = { from: gen.from, to: gen.to };
+      localStorage.setItem(GEN_SEL_KEY, JSON.stringify(all));
+    }
     function renderGenNav() {
       const p = activeProfile();
-      const btns = [];
-      p.dests.forEach((d, i) => btns.push(`<button class="${gen.dir === 'to' && gen.dest === i ? 'active' : ''}" onclick="selectGen(${i},'to')"><span class="ico">${ic(d.icon || 'building')}</span>${esc(d.label)}</button>`));
-      btns.push(`<button class="${gen.dir === 'back' ? 'active' : ''}" onclick="selectGen(gen.dest,'back')"><span class="ico">${ic('home')}</span>Kući</button>`);
-      $('genNav').innerHTML = btns.join('');
-      $('genNav').style.gridTemplateColumns = `repeat(${btns.length}, 1fr)`;
-      // Cilj sa više mesta (npr. Bad Homburg: Rathaus / Kurhaus / Bahnhof): drugi red izbora.
-      const d = p.dests[gen.dest];
-      const sub = $('genSub');
-      if (d && d.subs && d.subs.length) {
-        sub.style.display = '';
-        sub.style.gridTemplateColumns = `repeat(${d.subs.length}, 1fr)`;
-        sub.innerHTML = d.subs.map((x, i) => `<button class="${(gen.sub || 0) === i ? 'active' : ''}" onclick="selectSub(${i})">${esc(x.label)}</button>`).join('');
-      } else sub.style.display = 'none';
+      const L = genPlaces(p);
+      const opt = (k, label, cur) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(label)}</option>`;
+      $('genFrom').innerHTML = opt('gps', 'Moja lokacija (GPS)', gen.from) + L.map(x => opt(x.k, x.pl.label, gen.from)).join('');
+      $('genTo').innerHTML = L.map(x => opt(x.k, x.pl.label, gen.to)).join('');
     }
-    function selectSub(i) { gen = { ...gen, sub: i, shown: null, sel: 0 }; live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes(); }
-    // Trenutni cilj (uz izabrano podmesto ako ih ima).
-    function curDest() {
-      const p = activeProfile(); const d = p.dests[gen.dest];
-      if (!d || !d.subs || !d.subs.length) return d;
-      const x = d.subs[Math.min(gen.sub || 0, d.subs.length - 1)];
-      return { ...d, ...x, label: d.label + ' · ' + x.label, via: x.via || d.via || [], subs: d.subs };
+    function setGen(which, k) {
+      const other = which === 'from' ? 'to' : 'from', prev = gen[which];
+      gen = { ...gen, [which]: k, shown: null, sel: 0 };
+      // isto mesto na obe strane: zameni ih
+      if (gen[other] === k) gen[other] = prev;
+      if (gen.to === 'gps') gen.to = gen.from === 'home' ? (genPlaces(activeProfile())[1] || {}).k || 'home' : 'home';
+      if (gen.from === 'gps' && !gpsLL()) askGps();
+      saveGenSel(); live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes();
     }
+    function swapGen() {
+      const f = gen.from === 'gps' ? 'home' : gen.from;
+      gen = { ...gen, from: gen.to, to: f, shown: null, sel: 0 };
+      saveGenSel(); live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes();
+    }
+    const addrOf = pl => pl.addr || pl.stop || (pl.ll ? pl.ll[1].toFixed(5) + ',' + pl.ll[0].toFixed(5) : '');
     function selectOpt(i) { gen.sel = i; document.querySelectorAll('.opts .opt[data-sel]').forEach((el, k) => el.dataset.sel = k === i ? 1 : 0); renderMap(); }
-    function selectGen(i, dir) { gen = { dest: i, dir, sub: i === gen.dest ? gen.sub : 0 }; live.legs.gen = null; renderGenNav(); renderMap(); renderRoutes(); }
 
     // Adresa -> koordinate: prvo sačuvane (približne iz uvoza), pa RMV geokod (keš trajno).
     const GEO_CACHE_KEY = 'uors_rmv_geo';
     function placeLL(pl) {
       if (!pl) return null;
+      if (pl.gps) return pl.ll || null;
       if (pl.stop && !pl.addr) { const st = cachedStop(pl.stop); return st && st.lat != null ? [st.lon, st.lat] : (pl.ll || null); }
       try { const c = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}')[pl.addr]; if (c) return c; } catch (e) {}
       return pl.ll || null;
     }
     async function geocode(pl) {
+      if (pl.gps) { if (!pl.ll) throw new Error('lokacija još nije poznata (dozvoli lokaciju)'); return pl.ll; }
       if (pl.stop && !pl.addr) { const st = await stopId(pl.stop); if (st.lat == null) throw new Error('Stanica bez koordinata: ' + pl.stop); return [st.lon, st.lat]; }
       let cache = {};
       try { cache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || '{}'); } catch (e) {}
@@ -1095,8 +1157,9 @@
     async function fetchGen(key, fromMin) {
       const p = activeProfile(); if (!p) return;
       const startCtx = liveCtx();
-      const dest = curDest();
-      const [a, b] = gen.dir === 'to' ? [p.home, dest] : [dest, p.home];
+      const E = genEnds(); const { a, b } = E;
+      if (gen.from === gen.to) { live.legs[key] = { at: Date.now(), from: fromMin, trips: [], ctx: startCtx, same: true }; return; }
+      if (a.gps && !a.ll) { live.legs[key] = { at: Date.now() - 100000, from: fromMin, trips: [], ctx: startCtx, waitGps: true }; if (!gpsFix) askGps(); return; }
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
       const now = new Date();
       const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
@@ -1107,7 +1170,7 @@
         trips.push({ parts: pt.parts, startWalk: Math.max(1, pt.pre), postWalk: pt.post, variant: label, geo: pt.geo || [] });
       };
       // Slobodna pretraga + po jedna za svaku omiljenu varijantu.
-      const vias = (dest.via || []).slice(0, 3);
+      const vias = E.via.slice(0, 3);
       const varStat = {};
       await Promise.all([
         rmvGet('trip', base).then(j => arr1(j.Trip).forEach(t => push(parseTrip(t), null))),
@@ -1120,7 +1183,7 @@
               const ll = walkPathLL(v.walk); if (!ll) { varStat[v.label] = 'stanica „' + v.walk.anchorStop + '“ bez koordinata'; return; }
               const wMin = paceMin(pathKm(ll));
               const far = ll[0]; // kraj putanje dalje od stanice (tu staje bus)
-              const toStation = gen.dir === 'to';
+              const toStation = E.dir === 'to';
               const q1 = toStation ? { ...base, destCoordLat: far[1], destCoordLong: far[0] } : { ...base, destId: st.id };
               if (!toStation) { delete q1.destCoordLat; delete q1.destCoordLong; }
               const j1 = await rmvGet('trip', { ...q1, numF: 4 });
@@ -1155,14 +1218,14 @@
 
     function renderGeneric(now) {
       const p = activeProfile();
-      const dest = curDest();
-      const [a, b] = gen.dir === 'to' ? [p.home, dest] : [dest, p.home];
+      const E = genEnds(); const { a, b } = E;
       const head = `<div class="section-title">${esc(p.name)} · ${esc(a.label)} → ${esc(b.label)}${liveEnabled() ? ' · uživo' : ''}</div>`;
-      const gm = `<div class="card-actions">${checkBtn(a.addr, b.addr, 'Proveri u Google Maps')}</div>`;
+      const gm = `<div class="card-actions">${checkBtn(addrOf(a), addrOf(b), 'Proveri u Google Maps')}</div>`;
+      if (gen.from === gen.to) return head + `<div class="card"><p class="empty">Izaberi različito polazište i cilj.</p></div>`;
       const c = live.legs.gen && live.legs.gen.ctx === liveCtx() ? live.legs.gen : (live.legs.gen && live.legs.gen.err ? live.legs.gen : null);
       if (!liveEnabled() || !c || !c.trips.length) {
         const msg = !liveEnabled() ? 'Uživo radi za danas, sa RMV vezom.' : (c && c.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
-        return head + `<div class="card"><p class="empty">${msg}</p>${gm}</div>`;
+        return head + `<div class="card"><p class="empty">${a.gps && !a.ll ? 'Čekam tvoju lokaciju… (dozvoli lokaciju za UorS)' : msg}</p>${gm}</div>`;
       }
       const opts = c.trips.map(t => {
         if (t.onlyWalk) return { onlyWalk: true, geo: t.geo, parts: [], changes: 0, buffer: Infinity, walk: t.startWalk, leave: now, home: now + t.startWalk, tight: false, miss: false };
@@ -1180,7 +1243,7 @@
       const calm = opts.filter(o => o !== fastest && o.home <= fastest.home + 8 && (o.changes === 0 || o.buffer >= 4) && (fastest.tight || o.changes < fastest.changes || o.buffer > fastest.buffer + 2 || o.leave > fastest.leave + 2))
         .sort((x, y) => x.changes - y.changes || x.home - y.home)[0];
       // Uvek prikaži i najbolju vezu svake omiljene varijante.
-      const varBest = (dest.via || []).map(v => opts.find(o => o.variant === v.label)).filter(o => o && o !== fastest && o !== calm);
+      const varBest = E.via.map(v => opts.find(o => o.variant === v.label)).filter(o => o && o !== fastest && o !== calm);
       const shown = [fastest, ...(calm ? [calm] : []), ...varBest, ...opts.filter(o => o !== fastest && o !== calm && !varBest.includes(o))].slice(0, 6);
       const prevSel = gen.shown && gen.shown[gen.sel || 0];
       gen.shown = shown;
@@ -1200,7 +1263,7 @@
           <div class="opt-notes">${notes.join(' · ')}</div></div>`;
       }).join('');
       const vs = c.varStat || {};
-      const missing = (dest.via || []).filter(v => !shown.some(o => o.variant === v.label)).map(v => `<div>${esc(v.label)}: <span class="warn">${esc(vs[v.label] && vs[v.label] !== 'ok' ? vs[v.label] : 'nema polaska u narednih ~1,5 h')}</span></div>`).join('');
+      const missing = E.via.filter(v => !shown.some(o => o.variant === v.label)).map(v => `<div>${esc(v.label)}: <span class="warn">${esc(vs[v.label] && vs[v.label] !== 'ok' ? vs[v.label] : 'nema polaska u narednih ~1,5 h')}</span></div>`).join('');
       return head + `<div class="card opts">${html}${missing ? `<div class="opt-notes" style="padding:6px 10px">${missing}</div>` : ''}<div style="padding:0 6px 4px">${gm}</div></div>`;
     }
 
@@ -1211,16 +1274,15 @@
     }
     function renderProfileMap() {
       const p = activeProfile();
-      const dest = curDest();
-      const pts = [placeLL(p.home), ...p.dests.map(placeLL)].filter(Boolean);
+      const E = genEnds(); const A = E.a, dest = E.b;
       const paths = (p.paths || []).map(pa => ({ pa, ll: pathLL({ ...pa, anchor: p.dests.find(d => d.id === pa.anchor) || p.home }) })).filter(x => x.ll);
-      (dest.via || []).filter(v => v.walk).forEach(v => { const ll = walkPathLL(v.walk); if (ll) paths.push({ pa: { label: v.walk.label || 'prečica', endLabel: v.walk.endLabel || '' }, ll, small: true }); });
+      E.via.filter(v => v.walk).forEach(v => { const ll = walkPathLL(v.walk); if (ll) paths.push({ pa: { label: v.walk.label || 'prečica', endLabel: v.walk.endLabel || '' }, ll, small: true }); });
       // Izabrana veza (dodir na opciju) se crta na mapi; bez nje: kuća + cilj (+ pešačka ruta).
       const sel = gen.shown && gen.shown[gen.sel || 0];
       const route = sel && sel.geo && sel.geo.length ? sel.geo : null;
-      const focus = route ? route.flatMap(g2 => g2.ll) : (p.paths || []).length ? [...p.dests.map(placeLL).filter(Boolean)] : [placeLL(p.home), placeLL(dest)].filter(Boolean);
-      if (route) { [placeLL(p.home), placeLL(dest)].filter(Boolean).forEach(q => focus.push(q)); }
-      paths.forEach(x => focus.push(...x.ll));
+      const focus = route ? route.flatMap(g2 => g2.ll) : [placeLL(A), placeLL(dest)].filter(Boolean);
+      if (route) { [placeLL(A), placeLL(dest)].filter(Boolean).forEach(q => focus.push(q)); }
+      paths.filter(x => x.small || route || (x.pa.anchor === dest.id || x.pa.anchor === A.id)).forEach(x => focus.push(...x.ll));
       if (focus.length < 2) { $('routeMap').innerHTML = `<text x="200" y="170" fill="#64748b" font-size="11" text-anchor="middle">Mapa se crta kad RMV pronađe adrese</text>`; return; }
       const lons = focus.map(q => q[0]), lats = focus.map(q => q[1]);
       const padLon = Math.max(0.004, (Math.max(...lons) - Math.min(...lons)) * 0.25), padLat = Math.max(0.003, (Math.max(...lats) - Math.min(...lats)) * 0.15);
@@ -1233,7 +1295,7 @@
       for (let x = OX; x < VB.w; x += km * SCALE) g.push(`M${x.toFixed(1)} 0V${VB.h}`);
       for (let y = VB.pad; y < VB.h; y += km * SCALE) g.push(`M0 ${y.toFixed(1)}H${VB.w}`);
       svg += `<path d="${g.join('')}" stroke="#1e293b" stroke-width=".6" opacity=".6"/>`;
-      const H = placeLL(p.home), D = placeLL(dest);
+      const H = placeLL(A), D = placeLL(dest);
       if (!route && H && D && inView(H)) svg += `<path d="${d([H, D])}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" opacity=".6"/>`;
       if (route) {
         const COL = { u: '#0066b3', s: '#009640', tram: '#e30613', bus: '#951b81' };
@@ -1259,15 +1321,17 @@
       const mark = (ll, fill, label, sub) => { if (!ll || !inView(ll)) return ''; const [x, y] = proj(ll); const right = x < VB.w * 0.62;
         return `<circle cx="${x}" cy="${y}" r="5" fill="${fill}" stroke="#fff" stroke-width="1.5"/><text x="${right ? x + 9 : x - 9}" y="${y + 1}" fill="#e2e8f0" font-size="10.5" font-weight="700" text-anchor="${right ? 'start' : 'end'}">${esc(label)}</text>` +
           (sub ? `<text x="${right ? x + 9 : x - 9}" y="${y + 12}" fill="#64748b" font-size="8.5" text-anchor="${right ? 'start' : 'end'}">${esc(sub)}</text>` : ''); };
-      svg += mark(H, '#f1f5f9', p.home.label, '');
-      p.dests.filter(q => !q.subs).forEach(q => { if (q.id !== dest.id) svg += mark(placeLL(q), '#64748b', q.label, q.short || ''); });
+      const HH = placeLL(p.home);
+      if (!A.isHome && !dest.isHome) svg += mark(HH, '#64748b', p.home.label, '');
+      p.dests.filter(q => !q.subs).forEach(q => { if (q.id !== dest.id && q.id !== A.id) svg += mark(placeLL(q), '#64748b', q.label, q.short || ''); });
+      svg += mark(H, '#f1f5f9', A.label, A.gps ? '' : A.short || '');
       svg += mark(placeLL(dest), '#e30613', dest.label, dest.short || '');
       const sx = VB.w - 14 - km * SCALE, sy = VB.h - 12;
       svg += `<path d="M${sx} ${sy - 3}V${sy}H${sx + km * SCALE}V${sy - 3}" fill="none" stroke="#64748b" stroke-width="1.2"/><text x="${sx + km * SCALE / 2}" y="${sy - 5}" fill="#64748b" font-size="8.5" text-anchor="middle">${km < 1 ? '500 m' : km + ' km'}</text>`;
       svg += `<circle id="gpsAcc" r="0" fill="#38bdf8" fill-opacity=".12" stroke="#38bdf8" stroke-opacity=".35" visibility="hidden"/>`;
       svg += `<circle id="gpsPulse" class="pulse" r="8" fill="#38bdf8" visibility="hidden"/><circle id="gpsDot" r="5" fill="#38bdf8" stroke="#fff" stroke-width="1.8" visibility="hidden"/>`;
       $('routeMap').innerHTML = svg;
-      $('mapStatus').innerHTML = `<span>${esc(p.name)}: ${route ? 'izabrana veza' + (sel.home ? ' (stiže ' + fmtTime(sel.home) + ')' : '') + ' · dodirni drugu opciju da je vidiš' : esc(p.home.label) + ' → ' + esc(dest.label)}${paths.length ? ' · ljubičasto: pešačko' : ''}</span>`;
+      $('mapStatus').innerHTML = `<span>${esc(p.name)}: ${route ? 'izabrana veza' + (sel.home ? ' (stiže ' + fmtTime(sel.home) + ')' : '') + ' · dodirni drugu opciju da je vidiš' : esc(A.label) + ' → ' + esc(dest.label)}${paths.length ? ' · ljubičasto: pešačko' : ''}</span>`;
       updateMapMarker();
     }
 

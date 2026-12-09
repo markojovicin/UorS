@@ -384,7 +384,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.10.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.11.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -494,6 +494,21 @@
       const d = new Date().getDay();
       return d === 0 || d === 6;
     }
+    // Datum izabranog dana: Danas = danas; Radni dan = danas ili sledeći radni dan; Vikend = danas ili sledeća subota.
+    function selDateObj() {
+      const d = new Date(); d.setHours(0, 0, 0, 0);
+      const v = $('dayType').value, rd = x => x.getDay() > 0 && x.getDay() < 6;
+      if (v === 'weekday') while (!rd(d)) d.setDate(d.getDate() + 1);
+      if (v === 'weekend') while (rd(d)) d.setDate(d.getDate() + 1);
+      return d;
+    }
+    const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const selDateStr = () => ymd(selDateObj());
+    const dayKind = d => d.getDay() === 6 ? 'sa' : d.getDay() === 0 ? 'su' : 'wd';
+    // Danas: „kreni za X min“; drugi dan: „kreni u HH:MM“ (nije za minut od sada)
+    const goTxt = (go, leave) => $('dayType').value !== 'auto' && selDateStr() !== ymd(new Date()) ? 'kreni u ' + fmtTime(leave) : go <= 0 ? 'kreni sada' : 'kreni za ' + go + ' min (' + fmtTime(leave) + ')';
+    const DANI = ['nedelja', 'ponedeljak', 'utorak', 'sreda', 'četvrtak', 'petak', 'subota'];
+    const selDayLabel = () => { const d = selDateObj(); return DANI[d.getDay()] + ' ' + d.getDate() + '.' + (d.getMonth() + 1) + '.'; };
     // Procena takta: 15 min u špicu radnim danima 6-20h, inače 30 min. NIJE pravi red vožnje.
     function nextDeparture(afterMin, offsetMin, isWeekend) {
       const hour = Math.floor((afterMin % 1440) / 60);
@@ -547,7 +562,6 @@
     }
     function liveInfo() {
       if (!cfg.rmvKey) { toast('Za živa vremena upiši RMV ključ u Podešavanja.'); openSettings(); return; }
-      if ($('dayType').value !== 'auto') { toast('Uživo radi samo za danas. Do tada: procena po taktu.'); return; }
       // Dodir na dugme: Uživo <-> Offline (offline ne troši RMV pozive)
       if (!isOffline()) { localStorage.setItem('uors_offline', '1'); toast('Offline: bez RMV poziva. Dodirni ponovo za uživo.'); refreshChrome(); try { renderMap(); } catch (e) {} renderRoutes(); return; }
       localStorage.removeItem('uors_offline');
@@ -565,8 +579,8 @@
       $('liveNotice').style.display = isLive ? 'none' : '';
       $('liveNoticeText').innerHTML = !cfg.rmvKey
         ? 'Vremena su <b>procena po taktu</b>. Za prava RMV vremena i kašnjenja upiši RMV ključ u Podešavanja (radi za danas). Bez interneta ostaje procena.'
-        : isOffline() ? 'Offline režim: <b>procena po taktu</b>' + (isGeneric() ? ', poslednje današnje RMV veze i pešačka procena' : '') + '. Dodirni „Offline“ gore za uživo.'
-        : $('dayType').value !== 'auto' ? 'Za izabrani dan su vremena <b>procena po taktu</b>. RMV uživo radi za danas.'
+        : isOffline() ? 'Offline režim: <b>procena po taktu</b>' + (isGeneric() ? ', sačuvane RMV veze (isti tip dana) i pešačka procena' : '') + '. Dodirni „Offline“ gore za uživo.'
+        : $('dayType').value !== 'auto' ? 'Red vožnje iz RMV-a za <b>' + selDayLabel() + '</b> Kašnjenja se vide samo za danas.'
         : live.status === 'error' && /fetch|load failed|network/i.test(live.msg) && !(cfg.proxyUrl || RMV_PROXY) ? 'RMV ne dozvoljava pozive direktno iz pregledača, pa je potreban mali proxy (uputstvo je u chatu). Do tada: <b>procena po taktu</b>.'
         : live.status === 'error' ? `RMV trenutno ne odgovara (${esc(live.msg)}). Prikazujem <b>procenu po taktu</b>.`
         : 'Učitavam RMV polaske…';
@@ -712,7 +726,7 @@
     };
     const ffm = n => /frankfurt/i.test(n) ? n : 'Frankfurt (Main) ' + n;
     const isOffline = () => localStorage.getItem('uors_offline') === '1';
-    const liveEnabled = () => !!cfg.rmvKey && !isOffline() && $('dayType').value === 'auto';
+    const liveEnabled = () => !!cfg.rmvKey && !isOffline(); // RMV red vožnje radi za svaki dan, kašnjenja samo za danas
     const arr1 = x => Array.isArray(x) ? x : (x ? [x] : []);
 
     async function rmvGet(service, params) {
@@ -753,7 +767,7 @@
     function hhmmToMin(time, date) {
       if (!time) return null;
       const [h, m] = time.split(':').map(Number);
-      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const today = selDateObj(); // minuti su u odnosu na izabrani dan (ne uvek danas)
       const d = date ? new Date(date + 'T00:00:00') : today;
       return Math.round((d - today) / 86400000) * 1440 + h * 60 + m;
     }
@@ -763,7 +777,7 @@
       if (!pair) return;
       const [o, d] = await Promise.all(pair.map(stopId));
       const now = new Date();
-      const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const date = selDateStr();
       const j = await rmvGet('trip', { originId: o.id, destId: d.id, date, time: fmtTime(fromMin), maxChange: 0, numF: 6, numB: 0 });
       const trips = [];
       for (const t of arr1(j.Trip)) {
@@ -779,7 +793,7 @@
           line: (prod.line || prod.name || lg.name || '').trim(), track: lg.Origin.rtTrack || lg.Origin.track || ''
         });
       }
-      live.legs[key] = { at: Date.now(), from: fromMin, trips };
+      live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips };
     }
 
     let liveBusy = false;
@@ -814,7 +828,7 @@
       const stale = neededLegs().filter(k => LEG_DEFS[k]() && (() => {
         const c = live.legs[k];
         const f = fromMin + (LEG_OFFSET[k] || 0);
-        return !c || (k === 'gen' && c.ctx !== liveCtx()) || Date.now() - c.at > 120000 || f < c.from - 1 || f > c.from + 20;
+        return !c || c.date !== selDateStr() || (k === 'gen' && c.ctx !== liveCtx()) || Date.now() - c.at > 120000 || f < c.from - 1 || f > c.from + 20;
       })());
       if (!stale.length) return;
       liveBusy = true;
@@ -826,7 +840,7 @@
         live.status = 'error'; live.msg = e.message || 'Mreža';
         live.errCount++;
         live.pauseUntil = Date.now() + Math.min(30, 2 ** live.errCount) * 60000;
-        stale.forEach(k => { const o = live.legs[k]; live.legs[k] = { at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (o && o.trips) || [], ctx: o && o.ctx, varStat: o && o.varStat, err: true }; });
+        stale.forEach(k => { const o = live.legs[k]; live.legs[k] = { date: selDateStr(), at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (o && o.trips) || [], ctx: o && o.ctx, varStat: o && o.varStat, err: true }; });
       } finally {
         liveBusy = false;
         refreshChrome();
@@ -885,7 +899,7 @@
       if (!pair) return;
       const [o, d] = await Promise.all(pair.map(stopId));
       const now = new Date();
-      const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const date = selDateStr();
       const j = await rmvGet('trip', { originId: o.id, destId: d.id, date, time: fmtTime(fromMin), maxChange: 2, numF: 6, numB: 0 });
       const trips = [];
       const T = (pt, rt) => hhmmToMin(rt ? (pt.rtTime || pt.time) : pt.time, rt ? (pt.rtDate || pt.date) : pt.date);
@@ -906,7 +920,7 @@
         if (!parts.length) continue;
         trips.push({ parts, preWalk, dep: parts[0].dep, arr: parts[parts.length - 1].arr });
       }
-      live.legs[key] = { at: Date.now(), from: fromMin, trips, origin: o };
+      live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips, origin: o };
     }
 
     // Jedna opcija -> ocena stresa: presedanja, najkraća rezerva pri presedanju (posle tvog hoda), ukupni hod.
@@ -974,7 +988,7 @@
         const start = o.via === 'hbf' ? `${o.startWalk}′ peške do Hbf · ` : o.via === 'wbp' ? `${o.startWalk}′ peške do Willy-Brandt-Pl. · ` : (o.startWalk > 1 ? `${o.startWalk}′ peške · ` : '');
         const steps = o.parts.map((p, i) => `${i ? ' → ' : ''}${esc(p.line)} <b>${fmtTime(p.dep)}</b>${d(p)} ${esc(short(p.from))}${p.track && /^U2$/i.test(p.line) ? ' (peron ' + esc(p.track) + ')' : ''}`).join('');
         return `<div class="opt${o === fastest ? ' best' : o === calm ? ' calm' : ''}">
-          <div class="opt-head">${tag}${pills}<span class="opt-go">${go <= 0 ? 'kreni sada' : 'kreni za ' + go + ' min (' + fmtTime(o.leave) + ')'}</span><span class="opt-home">kući <b>${fmtTime(o.home)}</b>${o !== fastest ? ` <small>+${o.home - fastest.home}</small>` : ''}</span></div>
+          <div class="opt-head">${tag}${pills}<span class="opt-go">${goTxt(go, o.leave)}</span><span class="opt-home">kući <b>${fmtTime(o.home)}</b>${o !== fastest ? ` <small>+${o.home - fastest.home}</small>` : ''}</span></div>
           <div class="opt-body">${start}${steps} → Nieder-Eschbach <b>${fmtTime(o.parts[o.parts.length - 1].arr)}</b></div>
           <div class="opt-notes">${notes.join(' · ')}</div>
         </div>`;
@@ -1191,11 +1205,11 @@
       const p = activeProfile(); if (!p) return;
       const startCtx = liveCtx();
       const E = genEnds(); const { a, b } = E;
-      if (gen.from === gen.to) { live.legs[key] = { at: Date.now(), from: fromMin, trips: [], ctx: startCtx, same: true }; return; }
-      if (a.gps && !a.ll) { live.legs[key] = { at: Date.now() - 100000, from: fromMin, trips: [], ctx: startCtx, waitGps: true }; if (!gpsFix) askGps(); return; }
+      if (gen.from === gen.to) { live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips: [], ctx: startCtx, same: true }; return; }
+      if (a.gps && !a.ll) { live.legs[key] = { date: selDateStr(), at: Date.now() - 100000, from: fromMin, trips: [], ctx: startCtx, waitGps: true }; if (!gpsFix) askGps(); return; }
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
       const now = new Date();
-      const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const date = selDateStr();
       const base = { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 5, numB: 0, maxChange: 3, passlist: 1 };
       const trips = [];
       const push = (pt, label) => {
@@ -1246,7 +1260,7 @@
           } catch (e) { varStat[v.label] = 'greška: ' + (e.message || e); }
         })
       ]);
-      live.legs[key] = { at: Date.now(), from: fromMin, trips, ctx: startCtx, varStat };
+      live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips, ctx: startCtx, varStat };
       saveGenLast(startCtx, trips, varStat);
     }
 
@@ -1256,13 +1270,20 @@
     function saveGenLast(ctx, trips, varStat) {
       if (!trips.length) return;
       let all = {}; try { all = JSON.parse(localStorage.getItem(GEN_LAST_KEY) || '{}'); } catch (e) {}
-      all[ctx] = { day: todayStr(), at: Date.now(), trips, varStat };
+      const d = selDateObj();
+      all[ctx] = { date: ymd(d), kind: dayKind(d), at: Date.now(), trips, varStat };
       const keys = Object.keys(all).sort((x, y) => all[y].at - all[x].at);
       keys.slice(10).forEach(k => delete all[k]);
       try { localStorage.setItem(GEN_LAST_KEY, JSON.stringify(all)); } catch (e) {}
     }
     function loadGenLast(ctx) {
-      try { const r = JSON.parse(localStorage.getItem(GEN_LAST_KEY) || '{}')[ctx]; return r && r.day === todayStr() ? r : null; } catch (e) { return null; }
+      // isti dan, ili isti tip dana (radni / subota / nedelja) u poslednje 3 nedelje: red vožnje se ponavlja
+      try {
+        const r = JSON.parse(localStorage.getItem(GEN_LAST_KEY) || '{}')[ctx]; if (!r || !r.date) return null;
+        const d = selDateObj();
+        if (r.date === ymd(d)) return { ...r, same: true };
+        return r.kind === dayKind(d) && Date.now() - r.at < 21 * 864e5 ? { ...r, same: false } : null;
+      } catch (e) { return null; }
     }
     // Peške bez interneta: sačuvana pešačka ruta između ta dva mesta, inače vazdušno ×1,3; tempo iz podešavanja.
     function offlineWalk(p, a, b) {
@@ -1289,14 +1310,15 @@
       const head = `<div class="section-title">${esc(p.name)} · ${esc(a.label)} → ${esc(b.label)}${liveEnabled() ? ' · uživo' : ''}</div>`;
       const gm = `<div class="card-actions">${checkBtn(addrOf(a), addrOf(b), 'Proveri u Google Maps')}</div>`;
       if (gen.from === gen.to) return head + `<div class="card"><p class="empty">Izaberi različito polazište i cilj.</p></div>`;
-      let c = live.legs.gen && live.legs.gen.ctx === liveCtx() ? live.legs.gen : null;
+      let c = live.legs.gen && live.legs.gen.ctx === liveCtx() && live.legs.gen.date === selDateStr() ? live.legs.gen : null;
       let stale = '';
       if (!c || c.err || isOffline()) {
         const last = (liveEnabled() || isOffline()) && loadGenLast(liveCtx());
-        if (last) { c = { trips: last.trips, varStat: last.varStat }; stale = `<div class="opt-notes warn" style="padding:6px 10px">${isOffline() ? 'Offline' : 'RMV sada ne odgovara'} · poslednji poznati RMV podaci od ${new Date(last.at).toTimeString().slice(0, 5)} (bez novih kašnjenja)</div>`; }
+        if (last) { c = { trips: last.trips, varStat: last.varStat }; stale = `<div class="opt-notes warn" style="padding:6px 10px">${isOffline() ? 'Offline' : 'RMV sada ne odgovara'} · ${last.same ? 'poslednji poznati RMV podaci od ' + new Date(last.at).toTimeString().slice(0, 5) + ' (bez novih kašnjenja)' : 'RMV red vožnje sačuvan ' + last.date.slice(8) + '.' + last.date.slice(5, 7) + '. za isti tip dana (proveri izmene)'}</div>`; }
       }
       if ((!liveEnabled() && !(isOffline() && c)) || !c || !c.trips.length) {
-        const msg = isOffline() ? 'Offline: za ovu rutu danas nema sačuvanih RMV veza.' : !liveEnabled() ? 'RMV uživo radi samo za danas.' : (live.legs.gen && live.legs.gen.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
+        const msg = isOffline() ? 'Offline: za ovu rutu i ovaj tip dana još nema sačuvanih RMV veza. Uključi „Uživo“ jednom (npr. kod kuće na WiFi-ju) i biće sačuvane za offline.' : !liveEnabled() ? 'RMV uživo radi samo za danas.' : (live.legs.gen && live.legs.gen.err) || (!c && live.status === 'error') ? 'RMV trenutno ne odgovara: ' + esc(live.msg || '') + '. Sledeći pokušaj za par minuta.' : c ? 'RMV nije našao vezu.' : 'Učitavam RMV veze…';
+        gen.shown = null; // mapa ne sme da crta staru vezu
         return head + `<div class="card"><p class="empty">${a.gps && !a.ll ? 'Čekam tvoju lokaciju… (dozvoli lokaciju za UorS)' : msg}</p></div>` + offlineCard(p, a, b, now, gm);
       }
       const opts = c.trips.map(t => {
@@ -1310,7 +1332,7 @@
       // ista veza iz više pretraga: zadrži jednu (sa nazivom varijante ako postoji)
       const seenG = new Set();
       for (let i = opts.length - 1; i >= 0; i--) { const k = opts[i].onlyWalk ? 'walk' : opts[i].parts.map(q => q.line + q.dep).join('|'); if (seenG.has(k)) { const keep = opts.find(o => o !== opts[i] && (o.onlyWalk ? 'walk' : o.parts.map(q => q.line + q.dep).join('|')) === k); if (keep && !keep.variant) keep.variant = opts[i].variant; opts.splice(i, 1); } else seenG.add(k); }
-      if (!opts.length) return head + `<div class="card"><p class="empty">Nema više veza u narednom periodu.</p><div class="opt-notes">${Object.entries(c.varStat || {}).map(([k, v]) => esc(k) + ': ' + esc(v)).join('<br>')}</div>${gm}</div>`;
+      if (!opts.length) { gen.shown = null; return head + `<div class="card"><p class="empty">Nema više veza u narednom periodu.</p><div class="opt-notes">${Object.entries(c.varStat || {}).map(([k, v]) => esc(k) + ': ' + esc(v)).join('<br>')}</div>${gm}</div>`; }
       const fastest = opts[0];
       const calm = opts.filter(o => o !== fastest && o.home <= fastest.home + 8 && (o.changes === 0 || o.buffer >= 4) && (fastest.tight || o.changes < fastest.changes || o.buffer > fastest.buffer + 2 || o.leave > fastest.leave + 2))
         .sort((x, y) => x.changes - y.changes || x.home - y.home)[0];
@@ -1330,7 +1352,7 @@
         const steps = o.parts.map((q, i) => `${i ? ' → ' : ''}${esc(q.line)} <b>${fmtTime(q.dep)}</b>${d(q)} ${esc(short(q.from))}`).join('');
         const notes = [...(o.variant ? [`<b>${esc(o.variant)}</b>`] : []), o.changes === 0 ? 'bez presedanja' : o.tight ? `<span class="warn">tesno presedanje (${o.buffer} min)</span>` : `presedanje, rezerva ${o.buffer} min`, `hod ${o.walk} min`];
         return `<div class="opt${o === fastest ? ' best' : o === calm ? ' calm' : ''}"${selAttr(o)}>
-          <div class="opt-head">${tag}${pills}<span class="opt-go">${go <= 0 ? 'kreni sada' : 'kreni za ' + go + ' min (' + fmtTime(o.leave) + ')'}</span><span class="opt-home">stiže <b>${fmtTime(o.home)}</b>${o !== fastest ? ` <small>+${o.home - fastest.home}</small>` : ''}</span></div>
+          <div class="opt-head">${tag}${pills}<span class="opt-go">${goTxt(go, o.leave)}</span><span class="opt-home">stiže <b>${fmtTime(o.home)}</b>${o !== fastest ? ` <small>+${o.home - fastest.home}</small>` : ''}</span></div>
           <div class="opt-body">${o.startWalk}′ peške · ${steps} → ${esc(b.label)}</div>
           <div class="opt-notes">${notes.join(' · ')}</div></div>`;
       }).join('');

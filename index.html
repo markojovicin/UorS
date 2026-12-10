@@ -384,7 +384,7 @@
   </main>
 
   <footer>
-    UorS <b>v2.11.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
+    UorS <b>v2.12.0</b><span id="profVer"></span> · lični planer · podaci ostaju na tvom uređaju<br/>
     <span id="offlineState">Offline režim se priprema…</span>
   </footer>
 
@@ -773,11 +773,11 @@
     }
 
     async function fetchLeg(key, fromMin) {
+      const date = selDateStr(); // uhvati dan na početku (izbor dana može da se promeni dok traje upit)
       const pair = LEG_DEFS[key]();
       if (!pair) return;
       const [o, d] = await Promise.all(pair.map(stopId));
       const now = new Date();
-      const date = selDateStr();
       const j = await rmvGet('trip', { originId: o.id, destId: d.id, date, time: fmtTime(fromMin), maxChange: 0, numF: 6, numB: 0 });
       const trips = [];
       for (const t of arr1(j.Trip)) {
@@ -793,7 +793,7 @@
           line: (prod.line || prod.name || lg.name || '').trim(), track: lg.Origin.rtTrack || lg.Origin.track || ''
         });
       }
-      live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips };
+      live.legs[key] = { date, at: Date.now(), from: fromMin, trips };
     }
 
     let liveBusy = false;
@@ -832,7 +832,7 @@
       })());
       if (!stale.length) return;
       liveBusy = true;
-      const ctx = liveCtx();
+      const ctx = liveCtx(), d0 = selDateStr();
       try {
         await Promise.all(stale.map(k => (k === 'gen' ? fetchGen : k.startsWith('opt') ? fetchOpt : fetchLeg)(k, fromMin + (LEG_OFFSET[k] || 0))));
         live.status = 'ok'; live.msg = ''; live.errCount = 0;
@@ -840,7 +840,7 @@
         live.status = 'error'; live.msg = e.message || 'Mreža';
         live.errCount++;
         live.pauseUntil = Date.now() + Math.min(30, 2 ** live.errCount) * 60000;
-        stale.forEach(k => { const o = live.legs[k]; live.legs[k] = { date: selDateStr(), at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (o && o.trips) || [], ctx: o && o.ctx, varStat: o && o.varStat, err: true }; });
+        stale.forEach(k => { const o = live.legs[k]; live.legs[k] = { date: d0, at: Date.now(), from: fromMin + (LEG_OFFSET[k] || 0), trips: (o && o.trips) || [], ctx: o && o.ctx, varStat: o && o.varStat, err: true }; });
       } finally {
         liveBusy = false;
         refreshChrome();
@@ -848,14 +848,14 @@
         if (isGeneric()) renderMap(); // adrese, stanice i izabrana veza su tek sada poznate
         // Samo ako je u međuvremenu promenjena prečica i nije bilo greške.
         const again = live.again; live.again = false;
-        if ((again || liveCtx() !== ctx) && live.status === 'ok') ensureLive(getSelectedMinutes());
+        if ((again || liveCtx() !== ctx || selDateStr() !== d0) && live.status === 'ok') ensureLive(getSelectedMinutes());
       }
     }
 
     // Prvi polazak >= afterMin: uživo ako postoji, inače procena (fallback daje {dep, ride}).
     function pick(key, afterMin, fallback) {
       const c = liveEnabled() && live.legs[key];
-      if (c && c.trips.length) {
+      if (c && c.date === selDateStr() && c.trips.length) {
         const t = c.trips.find(x => !x.cancelled && x.dep >= afterMin);
         if (t) {
           const skipped = c.trips.filter(x => x.cancelled && x.dep >= afterMin && x.dep < t.dep).length;
@@ -895,11 +895,11 @@
     }
 
     async function fetchOpt(key, fromMin) {
+      const date = selDateStr(); // uhvati dan na početku (izbor dana može da se promeni dok traje upit)
       const pair = LEG_DEFS[key]();
       if (!pair) return;
       const [o, d] = await Promise.all(pair.map(stopId));
       const now = new Date();
-      const date = selDateStr();
       const j = await rmvGet('trip', { originId: o.id, destId: d.id, date, time: fmtTime(fromMin), maxChange: 2, numF: 6, numB: 0 });
       const trips = [];
       const T = (pt, rt) => hhmmToMin(rt ? (pt.rtTime || pt.time) : pt.time, rt ? (pt.rtDate || pt.date) : pt.date);
@@ -920,7 +920,7 @@
         if (!parts.length) continue;
         trips.push({ parts, preWalk, dep: parts[0].dep, arr: parts[parts.length - 1].arr });
       }
-      live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips, origin: o };
+      live.legs[key] = { date, at: Date.now(), from: fromMin, trips, origin: o };
     }
 
     // Jedna opcija -> ocena stresa: presedanja, najkraća rezerva pri presedanju (posle tvog hoda), ukupni hod.
@@ -1202,14 +1202,14 @@
     const pathKm = ll => ll.reduce((s2, q, i) => i ? s2 + kmBetween(ll[i - 1], q) : 0, 0);
 
     async function fetchGen(key, fromMin) {
+      const date = selDateStr(); // uhvati dan na početku (izbor dana može da se promeni dok traje upit)
       const p = activeProfile(); if (!p) return;
       const startCtx = liveCtx();
       const E = genEnds(); const { a, b } = E;
-      if (gen.from === gen.to) { live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips: [], ctx: startCtx, same: true }; return; }
-      if (a.gps && !a.ll) { live.legs[key] = { date: selDateStr(), at: Date.now() - 100000, from: fromMin, trips: [], ctx: startCtx, waitGps: true }; if (!gpsFix) askGps(); return; }
+      if (gen.from === gen.to) { live.legs[key] = { date, at: Date.now(), from: fromMin, trips: [], ctx: startCtx, same: true }; return; }
+      if (a.gps && !a.ll) { live.legs[key] = { date, at: Date.now() - 100000, from: fromMin, trips: [], ctx: startCtx, waitGps: true }; if (!gpsFix) askGps(); return; }
       const [la, lb] = await Promise.all([geocode(a), geocode(b)]);
       const now = new Date();
-      const date = selDateStr();
       const base = { originCoordLat: la[1], originCoordLong: la[0], destCoordLat: lb[1], destCoordLong: lb[0], date, time: fmtTime(fromMin), numF: 5, numB: 0, maxChange: 3, passlist: 1 };
       const trips = [];
       const push = (pt, label) => {
@@ -1260,8 +1260,8 @@
           } catch (e) { varStat[v.label] = 'greška: ' + (e.message || e); }
         })
       ]);
-      live.legs[key] = { date: selDateStr(), at: Date.now(), from: fromMin, trips, ctx: startCtx, varStat };
-      saveGenLast(startCtx, trips, varStat);
+      live.legs[key] = { date, at: Date.now(), from: fromMin, trips, ctx: startCtx, varStat };
+      if (date === selDateStr()) saveGenLast(startCtx, trips, varStat);
     }
 
     // Poslednje uspešne RMV veze po ruti (samo današnje) – prikaz kad RMV ne odgovara.
@@ -1658,7 +1658,11 @@
       window.addEventListener('load', () => {
         let reloaded = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
-        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready)
+        // Nova verzija sama stiže: provera pri svakom vraćanju u aplikaciju (iPhone je drži otvorenu danima) i na 30 min.
+        // Novi sw.js odmah preuzima (skipWaiting + clients.claim) -> controllerchange -> jedno osvežavanje. localStorage ostaje.
+        const proveriNovu = reg => { if (navigator.onLine !== false) reg.update().catch(() => {}); };
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+          .then(reg => { document.addEventListener('visibilitychange', () => { if (!document.hidden) proveriNovu(reg); }); setInterval(() => proveriNovu(reg), 30 * 60000); return navigator.serviceWorker.ready; })
           .then(() => { $('offlineState').textContent = 'Radi i bez interneta ✓'; })
           .catch(() => { $('offlineState').textContent = 'Offline režim nije dostupan u ovom pregledaču'; });
       });
